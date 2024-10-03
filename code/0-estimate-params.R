@@ -5,11 +5,9 @@ pacman::p_load(readr,
                zoo)
 
 # data -----
-tac <- read_csv(here::here("data/Tac_Sep2018.csv"))
-load(here::here("data","ct.RData"))
-load(here::here("data","dcause.RData"))
-load(here::here("data","shigella_specimen.RData")) 
-load(here::here("data","new_shigella_cause.RData"))
+tac <- read_csv(here::here("maled data/Tac_Sep2018.csv"))
+load(here::here("maled data","shigella_specimen.RData")) 
+load(here::here("maled data","new_shigella_cause.RData"))
 
 # countries and age groups for simulation ----
 countries <- c("BG","PE","PK","IN")
@@ -74,15 +72,15 @@ est.df$count_other <- exp(est.df$log_count_other)
 est.df <- est.df %>%
   mutate(IR_other = count_other / obs_months)  # obs_months is 1 here
 
-saveRDS(est.df %>% 
-          filter(country_id %in% countries,
-                 agegrp %in% agegroups) %>% 
-          select(country_id,agegrp,IR_shigella),here::here("sim param data","shigella_incidence.RDS"))
-
-saveRDS(est.df %>% 
-          filter(country_id %in% countries,
-                 agegrp %in% agegroups) %>% 
-          select(country_id,agegrp,IR_other),here::here("sim param data","other_incidence.RDS"))
+# saveRDS(est.df %>% 
+#           filter(country_id %in% countries,
+#                  agegrp %in% agegroups) %>% 
+#           select(country_id,agegrp,IR_shigella),here::here("sim param data","shigella_incidence.RDS"))
+# 
+# saveRDS(est.df %>% 
+#           filter(country_id %in% countries,
+#                  agegrp %in% agegroups) %>% 
+#           select(country_id,agegrp,IR_other),here::here("sim param data","other_incidence.RDS"))
 
 # Probability of subclinical shigella ----
 shig.sub <- ds %>% 
@@ -122,11 +120,11 @@ est.df2 <- expand.grid(
 est.df2$predicted_log_odds <- predict(m3, est.df2, type = "link")
 est.df2$predicted_prob <- exp(est.df2$predicted_log_odds) / (1 + exp(est.df2$predicted_log_odds))
 
-saveRDS(est.df2 %>% 
-          filter(country_id %in% countries,
-                 agegrp %in% agegroups) %>% 
-          select(country_id,agegrp,prev.diarrhea,predicted_prob),
-        here::here("sim param data","shigella_subclinical_prob.RDS"))
+# saveRDS(est.df2 %>% 
+#           filter(country_id %in% countries,
+#                  agegrp %in% agegroups) %>% 
+#           select(country_id,agegrp,prev.diarrhea,predicted_prob),
+#         here::here("sim param data","shigella_subclinical_prob.RDS"))
 
 # Probability of other pathogen detections ----
 other.det <- tac %>% 
@@ -162,11 +160,11 @@ est.df3 <- expand.grid(
 est.df3$predicted_log_odds <- predict(m4, est.df3, type = "link")
 est.df3$predicted_prob <- exp(est.df3$predicted_log_odds) / (1 + exp(est.df3$predicted_log_odds))
 
-saveRDS(est.df3 %>% 
-          filter(country_id %in% countries,
-                 agegrp %in% agegroups) %>% 
-          select(country_id,agegrp,predicted_prob),
-        here::here("sim param data","other_subclinical_prob.RDS"))
+# saveRDS(est.df3 %>% 
+#           filter(country_id %in% countries,
+#                  agegrp %in% agegroups) %>% 
+#           select(country_id,agegrp,predicted_prob),
+#         here::here("sim param data","other_subclinical_prob.RDS"))
 
 # Severity score distribution ----
 sev.df <- tac %>% 
@@ -188,11 +186,11 @@ shig.sev <- sev.df %>%
             sd_sev = sd(score),
             n = n())
 
-saveRDS(shig.sev %>% 
-          filter(country_id %in% countries,
-                 agegrp %in% agegroups) %>% 
-          select(country_id,agegrp,mean_sev,sd_sev,n),
-        here::here("sim param data","shigella_severity.RDS"))
+# saveRDS(shig.sev %>% 
+#           filter(country_id %in% countries,
+#                  agegrp %in% agegroups) %>% 
+#           select(country_id,agegrp,mean_sev,sd_sev,n),
+#         here::here("sim param data","shigella_severity.RDS"))
 
 other.sev <- sev.df %>% 
   filter(other.diar == 1) %>% 
@@ -202,11 +200,11 @@ other.sev <- sev.df %>%
             sd_sev = sd(score),
             n = n())
 
-saveRDS(other.sev %>% 
-          filter(country_id %in% countries,
-                 agegrp %in% agegroups) %>% 
-          select(country_id,agegrp,mean_sev,sd_sev,n),
-        here::here("sim param data","other_severity.RDS"))
+# saveRDS(other.sev %>% 
+#           filter(country_id %in% countries,
+#                  agegrp %in% agegroups) %>% 
+#           select(country_id,agegrp,mean_sev,sd_sev,n),
+#         here::here("sim param data","other_severity.RDS"))
 
 # Shigella Ct distribution ----
 
@@ -221,11 +219,11 @@ ct.dist <- sev.df %>%
             sd_ct = sd(shigella_eiec),
             n = n())
 
-saveRDS(ct.dist %>% 
-          filter(country_id %in% countries,
-                 agegrp %in% agegroups) %>% 
-          select(country_id,agegrp,shigella_type,severity,mean_ct,sd_ct,n),
-        here::here("sim param data","shigella_ct.RDS"))
+# saveRDS(ct.dist %>% 
+#           filter(country_id %in% countries,
+#                  agegrp %in% agegroups) %>% 
+#           select(country_id,agegrp,shigella_type,severity,mean_ct,sd_ct,n),
+#         here::here("sim param data","shigella_ct.RDS"))
 
 # Other Ct distribution ----
 
@@ -253,11 +251,11 @@ other.ct.dist <- tac %>%
             sd_ct = sd(ct),
             n = n())
 
-saveRDS(other.ct.dist %>% 
-          filter(country_id %in% countries,
-                 agegrp %in% agegroups) %>% 
-          select(country_id,agegrp,diarrhea,mean_ct,sd_ct,n),
-        here::here("sim param data","other_ct.RDS"))
+# saveRDS(other.ct.dist %>% 
+#           filter(country_id %in% countries,
+#                  agegrp %in% agegroups) %>% 
+#           select(country_id,agegrp,diarrhea,mean_ct,sd_ct,n),
+#         here::here("sim param data","other_ct.RDS"))
 
 
 
