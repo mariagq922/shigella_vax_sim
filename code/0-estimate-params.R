@@ -72,15 +72,10 @@ est.df$count_other <- exp(est.df$log_count_other)
 est.df <- est.df %>%
   mutate(IR_other = count_other / obs_months)  # obs_months is 1 here
 
-# saveRDS(est.df %>% 
+# saveRDS(est.df %>%
 #           filter(country_id %in% countries,
-#                  agegrp %in% agegroups) %>% 
-#           select(country_id,agegrp,IR_shigella),here::here("sim param data","shigella_incidence.RDS"))
-# 
-# saveRDS(est.df %>% 
-#           filter(country_id %in% countries,
-#                  agegrp %in% agegroups) %>% 
-#           select(country_id,agegrp,IR_other),here::here("sim param data","other_incidence.RDS"))
+#                  agegrp %in% agegroups) %>%
+#           select(country_id,agegrp,IR_other,IR_shigella),here::here("sim param data","diarrhea_incidence.RDS"))
 
 # Probability of subclinical shigella ----
 shig.sub <- ds %>% 
@@ -184,7 +179,9 @@ shig.sev <- sev.df %>%
   group_by(country_id,agegrp) %>% 
   summarise(mean_sev = mean(score),
             sd_sev = sd(score),
-            n = n())
+            n = n(),
+            .groups = "drop") %>% 
+  mutate(type = "Shigella")
 
 # saveRDS(shig.sev %>% 
 #           filter(country_id %in% countries,
@@ -198,13 +195,18 @@ other.sev <- sev.df %>%
   group_by(country_id,agegrp) %>% 
   summarise(mean_sev = mean(score),
             sd_sev = sd(score),
-            n = n())
+            n = n(),
+            .groups = "drop") %>% 
+  mutate(type = "Other")
 
-# saveRDS(other.sev %>% 
+sev <- shig.sev %>% 
+  add_row(other.sev)
+
+# saveRDS(sev %>%
 #           filter(country_id %in% countries,
-#                  agegrp %in% agegroups) %>% 
-#           select(country_id,agegrp,mean_sev,sd_sev,n),
-#         here::here("sim param data","other_severity.RDS"))
+#                  agegrp %in% agegroups) %>%
+#           select(country_id,agegrp,type,mean_sev,sd_sev,n),
+#         here::here("sim param data","severity.RDS"))
 
 # Shigella Ct distribution ----
 
