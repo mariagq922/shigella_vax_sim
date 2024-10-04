@@ -2,7 +2,6 @@ pacman::p_load(dplyr)
 
 # Simulation settings ----
 n_sim <- 10 # number of simulation runs
-init_seed <- 2024 # starting seed for reproducibility
 months_recruitment <- 12 #recruitment period for study
 
 # Trial structure parameters ----

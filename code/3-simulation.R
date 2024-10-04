@@ -7,32 +7,50 @@ source(here::here("code","1-parameters.R"))
 source(here::here("code","2-functions.R"))
 
 # Run one simulation ----
-simulation_results <- simulate_trial(n_children, n_months, countries,
-                                     diarrhea_ir, 
-                                     shigella_sub, other_sub,
-                                     severity,
-                                     shigella_ct, other_ct)
-
-# Summary of results
-pacman::p_load(gtsummary)
-
-simulation_results %>% 
-  group_by(country_id) %>% 
-  tbl_summary(by = vax,
-              include = c(agegrp,starts_with("shigella"),starts_with("other")))
+one_sim <- simulate_trial(n_children, n_months, countries,
+                          diarrhea_ir, shigella_sub, other_sub,
+                          severity, shigella_ct, other_ct)
 
 # parallelizing runs ----
 
 # Set up multicore parallelization
 plan(multisession)  
-
+set.seed(2024)
 # Running simulations in parallel
-n_simulations <- 10  # Define the number of simulations
+n_simulations <- 100  # Define the number of simulations
+n_children <- 1000
 
-simulations <- future_lapply(1:n_simulations, function(x) {
+simulations <- future_lapply(1:n_simulations, future.seed = TRUE, function(x) {
   simulate_trial(n_children, n_months, countries,
                  diarrhea_ir, 
                  shigella_sub, other_sub,
                  severity,
                  shigella_ct, other_ct)
 })
+
+# combine into one dataframe ----
+combined_df <- bind_rows(simulations,.id = "sim")
+
+# clean and add endpoints ----
+df <- combined_df %>% 
+  select(-lambdas,prev.diarrhea) %>% 
+  mutate(diarrhea = ifelse(shigella_diarrhea == 1 | other_diarrhea == 1,1,0),
+         shigella_ct = ifelse(is.na(shigella_ct),35,shigella_ct),
+         other_ct = ifelse(is.na(other_ct),35,other_ct),
+         shigella_score = ifelse(is.na(shigella_score),0,shigella_score),
+         other_score = ifelse(is.na(other_score),0,other_score),
+         shigella_severity = ifelse(is.na(shigella_severity),"None",shigella_severity),
+         other_severity = ifelse(is.na(other_severity),"None",other_severity),
+         sev.diarrhea = ifelse(diarrhea == 1 & 
+                                 (shigella_severity == "Severe" | other_severity == "Severe"),1,0)) %>% 
+  mutate(endpt1 = ifelse(diarrhea == 1 & shigella_ct < 35,1,0),
+         endpt2.1 = ifelse(diarrhea == 1 & shigella_ct < 28.8,1,0),
+         endpt2.2 = ifelse(diarrhea == 1 & shigella_ct < 30.4,1,0),
+         endpt3 = ifelse(diarrhea == 1 & shigella_ct < 35 & other_inf == 0,1,0),
+         sev.endpt1 = ifelse(sev.diarrhea == 1 & shigella_ct < 35,1,0),
+         sev.endpt2.1 = ifelse(sev.diarrhea == 1 & shigella_ct < 28.8,1,0),
+         sev.endpt2.2 = ifelse(sev.diarrhea == 1 & shigella_ct < 30.4,1,0),
+         sev.endpt3 = ifelse(sev.diarrhea == 1 & shigella_ct < 35 & other_inf == 0,1,0)) 
+
+# save data ----
+saveRDS(df,here::here("sim data","sim_results_10042024.RDS"))
