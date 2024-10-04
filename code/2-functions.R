@@ -1,52 +1,203 @@
-# Function to simulate time until next event (Poisson process using exponential distribution)
-sim_event_time <- function(lambda) {
-  rexp(1, lambda)
+# determine whether diarrhea occurs on a given month
+diarrhea_event <- function(lambda) {
+  if (rexp(1, lambda) <= 1) {
+    return(1)
+  } else {
+    return(0)
+  }
 }
 
-# Simulation for each child
-simulate_trial <- function(n_children, shigella_ir, other_ir, ve_disease, ve_infection) {
-  
-  results <- data.frame(
-    child = 1:n_children,
-    site = sample(sites, n_children, replace = TRUE),
-    age_group = sample(age_groups, n_children, replace = TRUE),
-    vaccinated = rbinom(n_children, 1, 0.5),
-    shigella_diarrhea = 0,
-    other_diarrhea = 0,
-    subclinical_shigella = 0
-  )
-  
-  for (i in 1:n_children) {
-    site <- results$site[i]
-    age_group <- results$age_group[i]
-    vaccinated <- results$vaccinated[i]
-    
-    # Adjust IR for Shigella diarrhea based on vaccination status
-    ir_shigella <- ifelse(vaccinated == 1, (1 - ve_disease) * shigella_ir[site, age_group], shigella_ir[site, age_group])
-    ir_other <- other_ir[site, age_group]
-    
-    # Simulate Shigella diarrhea and other diarrhea
-    for (month in 1:n_months) {
-      shigella_time <- sim_event_time(ir_shigella)
-      other_time <- sim_event_time(ir_other)
-      
-      if (shigella_time <= 1) {
-        results$shigella_diarrhea[i] <- results$shigella_diarrhea[i] + 1
-      }
-      
-      if (other_time <= 1) {
-        results$other_diarrhea[i] <- results$other_diarrhea[i] + 1
-      }
-      
-      # Simulate subclinical Shigella based on binomial probability
-      subclinical_prob <- runif(1, 0, 1)
-      detection_prob <- ifelse(vaccinated == 1, (0.10 + (ir_shigella - shigella_ir[site, age_group])) * (1 - ve_infection), 0.10)
-      
-      if (subclinical_prob < detection_prob) {
-        results$subclinical_shigella[i] <- results$subclinical_shigella[i] + 1
-      }
-    }
+# pull the corresponding lambdas for shigella and other diarrhea
+diarrhea_lambda <- function(data,
+                            vax_status,
+                            age_group,
+                            country) {
+  if (vax_status == 1) {
+    ir_shigella <- data$vax_IR_shigella[data$country_id == country &
+                                          data$agegrp == age_group]
+  } else {
+    ir_shigella <- data$IR_shigella[data$country_id == country &
+                                      data$agegrp == age_group]
   }
   
-  return(results)
+  ir_other <- data$IR_other[data$country_id == country &
+                              data$agegrp == age_group]
+  
+  return(c(ir_shigella,ir_other))
+}
+
+# assign severity score 
+assign_severity <- function(data,
+                            vax_status,
+                            age_group,
+                            country) {
+  
+  sdata <- subset(data,data$country_id == country &
+                    data$agegrp == age_group &
+                    data$type == "Shigella")
+  
+  odata <- subset(data,data$country_id == country &
+                    data$agegrp == age_group &
+                    data$type == "Other")
+  
+  if (vax_status == 1) {
+    # using a discretized normal distribution
+    shigella_score <- round(pmin(pmax(rnorm(1, sdata$vax_mean_sev, sdata$sd_sev), 1), 12))
+    
+  } else {
+    shigella_score <- round(pmin(pmax(rnorm(1, sdata$mean_sev, sdata$sd_sev), 1), 12))
+    
+  }
+  
+  other_score <- round(pmin(pmax(rnorm(1, odata$mean_sev, odata$sd_sev), 1), 12))
+  
+  return(c(shigella_score,other_score))
+}
+
+# assign Ct value to shigella infection
+assign_shig_ct <- function(data,
+                           vax_status,
+                           age_group,
+                           country,
+                           type,
+                           severity) {
+  
+  data <- subset(data,
+                 data$country_id == country &
+                   data$agegrp == age_group & 
+                   data$shigella_type == type & 
+                   data$severity == severity)
+  
+  if (vax_status == 1) {
+    ct <- pmin(pmax(rnorm(1, data$vax_mean_ct, data$sd_ct), 1), 34.999)
+  } else {
+    ct <- pmin(pmax(rnorm(1, data$mean_ct, data$sd_ct), 1), 34.999)
+  }
+  
+  return(ct)
+}
+
+# assign Ct value to other infection
+assign_other_ct <- function(data,
+                           age_group,
+                           country,
+                           diarrhea) {
+  
+  data <- subset(data,
+                 data$country_id == country &
+                   data$agegrp == age_group & 
+                   data$diarrhea == diarrhea)
+  
+  ct <- pmin(pmax(rnorm(1, data$mean_ct, data$sd_ct), 1), 34.999)
+  
+  return(ct)
+}
+
+# detecting subclinical shigella
+shigella_det <- function(data,
+                         vax_status,
+                         age_group,
+                         country,
+                         prev.diarrhea) {
+  data <- subset(data,
+                 data$country_id == country &
+                   data$agegrp == age_group & 
+                   data$prev.diarrhea == prev.diarrhea)
+  
+  if (vax_status == 1) {
+    det <- rbinom(1,1,data$vax_predicted_prob)
+  } else {
+    det <- rbinom(1,1,data$predicted_prob)
+  }
+  
+  return(det)
+}
+
+# detecting other subclinical infections
+other_det <- function(data,
+                      age_group,
+                      country) {
+  
+  data <- subset(data,
+                 data$country_id == country &
+                   data$agegrp == age_group)
+  
+  det <- rbinom(1,1,data$predicted_prob)
+  
+  return(det)
+}
+
+# simulate trial
+simulate_trial <- function(n_children, n_months, countries,
+                           diarrhea_ir, 
+                           shigella_sub, other_sub,
+                           severity,
+                           shigella_ct, other_ct) {
+
+  # Generate the trial data frame 
+  trial <- data.frame(
+    country_id = rep(countries, each = n_months * n_children),
+    child = rep(1:n_children, each = n_months),
+    month = rep(1:n_months, times = n_children * length(countries))
+  ) %>%
+    mutate(agegrp = ifelse(month <= 6, "12-17 months", "18-24 months")) %>%
+    group_by(country_id, child) %>%
+    mutate(vax = rbinom(1, 1, 0.5)) %>%
+    ungroup()
+  
+  # Determine diarrhea events
+  trial <- trial %>%
+    rowwise() %>%
+    mutate(lambdas = list(diarrhea_lambda(diarrhea_ir, vax, agegrp, country_id)),
+           shigella_diarrhea = diarrhea_event(lambdas[1]),
+           other_diarrhea = diarrhea_event(lambdas[2])) %>%
+    ungroup()
+  
+  # Assign severity scores
+  trial <- trial %>% 
+    rowwise() %>% 
+    mutate(shigella_score = ifelse(shigella_diarrhea == 1,
+                                   assign_severity(severity,
+                                                   vax,agegrp,country_id)[1],
+                                   NA),
+           shigella_severity = ifelse(shigella_score >= 6,"Severe","Mild"),
+           other_score = ifelse(other_diarrhea == 1,
+                                assign_severity(severity,
+                                                vax,agegrp,country_id)[2],
+                                NA),
+           other_severity = ifelse(other_score >= 6, "Severe","Mild")) %>% 
+    ungroup()
+  
+  # Determine shigella subclinical infections
+  trial <- trial %>% 
+    group_by(country_id,child) %>% 
+    mutate(prev.diarrhea = ifelse(lag(shigella_diarrhea,default = 0) == 1,1,0)) %>% 
+    ungroup() %>% 
+    rowwise() %>% 
+    mutate(shigella_sub = shigella_det(shigella_sub,
+                                       vax,agegrp,country_id,prev.diarrhea))
+  
+  # Assign Ct for Shigella diarrhea
+  trial <- trial %>% 
+    rowwise() %>% 
+    mutate(shigella_ct = case_when(shigella_diarrhea == 1 ~ assign_shig_ct(shigella_ct,
+                                                                           vax,agegrp,country_id,
+                                                                           "Diarrhea",shigella_severity),
+                                   shigella_sub == 1 ~ assign_shig_ct(shigella_ct,
+                                                                      vax,agegrp,country_id,
+                                                                      "Subclinical","Subclinical"))) %>% 
+    ungroup()
+  
+  # Determine other pathogen subclinical infections
+  trial <- trial %>% 
+    rowwise() %>% 
+    mutate(other_inf = other_det(other_sub,agegrp,country_id),
+           other_ct = ifelse(other_inf == 1,
+                             assign_other_ct(other_ct,
+                                             agegrp,country_id,other_diarrhea),
+                             NA)) %>% 
+    ungroup()
+    
+  
+  return(trial)
 }
