@@ -33,7 +33,7 @@ combined_df <- bind_rows(simulations,.id = "sim")
 
 # clean and add endpoints ----
 df <- combined_df %>% 
-  select(-lambdas,prev.diarrhea) %>% 
+  select(-lambdas,-prev.diarrhea) %>% 
   mutate(sim = as.numeric(sim),
          diarrhea = ifelse(shigella_diarrhea == 1 | other_diarrhea == 1,1,0),
          shigella_ct = ifelse(is.na(shigella_ct),35,shigella_ct),

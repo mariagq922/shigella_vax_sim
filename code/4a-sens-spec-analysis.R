@@ -2,10 +2,15 @@
 pacman::p_load(dplyr,
                tidyr,
                purrr,
-               ggplot2)
+               ggplot2,
+               scales)
 
 # data ----
 df <- readRDS(here::here("sim data","sim_results_10042024.RDS"))
+df.diar <- df %>% 
+  filter(diarrhea == 1)
+df.sev.diar <- df.diar %>% 
+  filter(sev.diarrhea == 1)
 
 # List of endpoints to evaluate ----
 endpoints <- c("endpt1", "endpt2.1", "endpt2.2", "endpt3")
@@ -31,11 +36,11 @@ sens_spec_fun <- function(df, truth, endpoint) {
 
 # Loop through all endpoints and bind the results ----
 sens_spec_by_sim <- map_dfr(endpoints, function(endpoint) {
-  sens_spec_fun(df, "shigella_diarrhea", endpoint)
+  sens_spec_fun(df.diar, "shigella_diarrhea", endpoint)
 }) 
 
 sev_sens_spec_by_sim  <- map_dfr(sev_endpoints, function(endpoint) {
-  sens_spec_fun(df, "sev.shigella_diarrhea", endpoint)
+  sens_spec_fun(df.sev.diar, "sev.shigella_diarrhea", endpoint)
 })
 
 # Calculate CIs by country and endpoint for sensitivity and specificity ----
@@ -50,7 +55,51 @@ metrics_by_country_ci <- sens_spec_by_sim %>%
     spec_lower = quantile(specificity, 0.025, na.rm = TRUE),
     spec_upper = quantile(specificity, 0.975, na.rm = TRUE)
   ) %>%
-  ungroup()
+  ungroup() %>% 
+  mutate(severity = ifelse(grepl("sev.",endpoint),"Severe diarrhea","All diarrhea"),
+         endpoint = ifelse(grepl("sev.",endpoint),substr(endpoint,5,20),endpoint)) %>% 
+  mutate(endpoint = factor(endpoint,
+                           levels = c("endpt1","endpt2.1","endpt2.2","endpt3"),
+                           labels = c("Endpoint 1:\nAny Shigella",
+                                      "Endpoint 2A:\nShigella Ct<28.8",
+                                      "Endpoint 2B:\nShigella Ct<30.4",
+                                      "Endpoint 3:\nAny Shigella +\nno other pathogen")))
 
-# Print or view the final data frame
-print(metrics_by_country_ci)
+# Figure ----
+
+sens <- metrics_by_country_ci %>%
+  select(-starts_with("spec")) %>% 
+  mutate(measure = "Sensitivity") %>% 
+  rename(mean = sens_mean,
+         lower = sens_lower,
+         upper = sens_upper)
+
+spec <- metrics_by_country_ci %>%
+  select(-starts_with("sens")) %>% 
+  mutate(measure = "Specificity") %>% 
+  rename(mean = spec_mean,
+         lower = spec_lower,
+         upper = spec_upper)
+
+df_long <- sens %>% 
+  add_row(spec) %>% 
+  mutate(country_id = factor(country_id,
+                             levels = c("BG","IN","PE","PK"),
+                             labels = c("Bangladesh","India","Peru","Pakistan")))
+
+# Create the plot
+ggplot(df_long, aes(x = country_id, y = mean, color = country_id, shape = severity)) +
+  geom_point(position = position_dodge(width = 0.5), size = 2) +  
+  geom_errorbar(aes(ymin = lower, ymax = upper), 
+                position = position_dodge(width = 0.5), width = 0.2) + 
+  facet_grid(measure ~ endpoint, scales = "free", switch = "y") +  
+  labs(x = "Country", y = NULL, 
+       shape = "Severity", color = "Country") +
+  scale_y_continuous(labels = percent_format(scale = 100)) + 
+  scale_color_brewer(palette = "Dark2") +  
+  theme_minimal() + 
+  theme(legend.position = "right",
+        axis.text.x = element_text(angle = 45, hjust = 1),
+        strip.placement = "outside") 
+
+ggsave(here::here("figures","sens_spec.jpg"),width = 8, height = 5)
