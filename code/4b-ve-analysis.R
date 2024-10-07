@@ -1,29 +1,45 @@
 # libraries ----
 pacman::p_load(dplyr,
                tidyr,
-               ggplot2)
+               ggplot2,
+               future,
+               furrr,
+               purrr,
+               scales)
 
 # data ----
 df <- readRDS(here::here("sim data","sim_results_10042024.RDS"))
 
+# List of endpoints to evaluate ----
+endpoints <- c("endpt1", "endpt2.1", "endpt2.2", "endpt3")
+sev_endpoints <- c("sev.endpt1", "sev.endpt2.1", "sev.endpt2.2", "sev.endpt3")
+
 # Function to calculate person-time and first episode per child ----
+# Set up the parallel plan (e.g., using multicore processing)
+plan(multisession, workers = parallel::detectCores() - 1)
+
 calculate_person_time <- function(data, truth, endpoint) {
-  # Group by simulation and child to get first episode and person-time
-  data %>%
-    group_by(sim, country_id, child) %>%
-    summarise(
-      first_true_month = min(month[!!sym(truth) == 1], na.rm = TRUE),
-      first_obs_month = min(month[!!sym(endpoint) == 1], na.rm = TRUE),
-      person_time_true = ifelse(is.infinite(first_true_month), max(month), first_true_month),
-      person_time_obs = ifelse(is.infinite(first_obs_month), max(month), first_obs_month),
-      true_event = ifelse(is.infinite(first_true_month), 0, 1),
-      obs_event = ifelse(is.infinite(first_obs_month), 0, 1)
-    )
+  future_map(
+    .x = split(data, list(data$sim, data$country_id)),  # Split data by simulation and country for parallelization
+    .f = ~ .x |>
+      group_by(sim, country_id, child) |>
+      summarise(
+        first_true_month = min(month[!!sym(truth) == 1], na.rm = TRUE),
+        first_obs_month = min(month[!!sym(endpoint) == 1], na.rm = TRUE),
+        person_time_true = ifelse(is.infinite(first_true_month), max(month), first_true_month),
+        person_time_obs = ifelse(is.infinite(first_obs_month), max(month), first_obs_month),
+        true_event = ifelse(is.infinite(first_true_month), 0, 1),
+        obs_event = ifelse(is.infinite(first_obs_month), 0, 1)
+      ) |>
+      mutate(endpoint = endpoint) |>
+      ungroup() 
+  ) |>
+    bind_rows()  # Combine the results from all parallel tasks
 }
 
 # Function to calculate incidence based on person-time ----
 calculate_incidence <- function(data, event_col, time_col) {
-  data %>%
+  data |>
     summarise(
       total_events = sum(!!sym(event_col), na.rm = TRUE),
       total_person_time = sum(!!sym(time_col), na.rm = TRUE),
@@ -31,40 +47,33 @@ calculate_incidence <- function(data, event_col, time_col) {
     )
 }
 
-# Step 1: Calculate person-time and incidence for each simulation ----
-person_time_data <- calculate_person_time(data, "shigella_diarrhea", "endpt1")
+# Calculate person-time and incidence for each simulation ----
+# person_time_data <- calculate_person_time(df, "shigella_diarrhea", "endpt1")
+person_time_data <- map(endpoints, function(endpoint) {
+  calculate_person_time(df, "shigella_diarrhea", endpoint)
+}) |> 
+  list_rbind() 
 
-# Step 2: Calculate incidence for each simulation ----
-incidence_by_sim <- person_time_data %>%
-  group_by(sim) %>%
-  summarise(
-    incidence_true = sum(true_event) / sum(person_time_true),
-    incidence_obs = sum(obs_event) / sum(person_time_obs)
-  )
+sev_person_time_data  <- map(sev_endpoints, function(endpoint) {
+  calculate_person_time(df, "sev.shigella_diarrhea", endpoint)
+}) %>% 
+  list_rbind()
 
-# Step 3: Calculate confidence intervals from the simulation results ----
-calculate_ci <- function(metric_df, metric_name) {
-  quantiles <- quantile(metric_df[[metric_name]], probs = c(0.025, 0.975))
-  mean_metric <- mean(metric_df[[metric_name]])
-  
-  return(list(mean = mean_metric, lower = quantiles[1], upper = quantiles[2]))
-}
-
-# Confidence intervals for incidence overall ----
-true_incidence_ci <- calculate_ci(incidence_by_sim, "incidence_true")
-obs_incidence_ci <- calculate_ci(incidence_by_sim, "incidence_obs")
-
-# By country
-incidence_by_country_sim <- person_time_data %>%
-  group_by(sim, country_id) %>%
+# Calculate incidence by country ----
+incidence_by_country_sim <- person_time_data |>
+  add_row(sev_person_time_data) |>
+  left_join(df |>
+              select(sim,country_id,child,vax) |>
+              distinct(), by = c("sim","country_id","child")) |>
+  group_by(sim, country_id, vax, endpoint) |>
   summarise(
     incidence_true = sum(true_event) / sum(person_time_true),
     incidence_obs = sum(obs_event) / sum(person_time_obs)
   )
 
 # Calculate CIs by country for incidence
-incidence_by_country_ci <- incidence_by_country_sim %>%
-  group_by(country_id) %>%
+incidence_by_country_ci <- incidence_by_country_sim |>
+  group_by(country_id, vax, endpoint) |>
   summarise(
     true_incidence_mean = mean(incidence_true),
     true_incidence_lower = quantile(incidence_true, 0.025),
@@ -72,4 +81,150 @@ incidence_by_country_ci <- incidence_by_country_sim %>%
     obs_incidence_mean = mean(incidence_obs),
     obs_incidence_lower = quantile(incidence_obs, 0.025),
     obs_incidence_upper = quantile(incidence_obs, 0.975)
-  )
+  ) |>
+  ungroup() |>
+  mutate(severity = ifelse(grepl("sev.",endpoint),"Severe diarrhea","All diarrhea"),
+         endpoint = ifelse(grepl("sev.",endpoint),substr(endpoint,5,20),endpoint)) |>
+  mutate(endpoint = factor(endpoint,
+                           levels = c("endpt1","endpt2.1","endpt2.2","endpt3"),
+                           labels = c("Endpoint 1:\nAny Shigella",
+                                      "Endpoint 2A:\nShigella Ct<28.8",
+                                      "Endpoint 2B:\nShigella Ct<30.4",
+                                      "Endpoint 3:\nAny Shigella +\nno other pathogen")),
+         vax = factor(vax,
+                      levels = c(0,1),
+                      labels = c("Placebo","Vaccine")))
+
+# Format incidence data ----
+true_df <- incidence_by_country_ci %>% 
+  select(-starts_with("obs_")) %>% 
+  mutate(measure = "True") %>% 
+  mutate(mean = true_incidence_mean*100,
+         lower = true_incidence_lower*100,
+         upper = true_incidence_upper*100) %>% 
+  select(-starts_with("true_"))
+
+obs_df <- incidence_by_country_ci %>% 
+  select(-starts_with("true_")) %>% 
+  mutate(measure = "Observed") %>% 
+  mutate(mean = obs_incidence_mean*100,
+         lower = obs_incidence_lower*100,
+         upper = obs_incidence_upper*100) %>% 
+  select(-starts_with("obs_"))
+
+inc_df <- true_df %>% 
+  add_row(obs_df) %>% 
+  mutate(country_id = factor(country_id,
+                             levels = c("BG","IN","PE","PK"),
+                             labels = c("Bangladesh","India","Peru","Pakistan")))
+
+# saveRDS(inc_df,here::here("sim data","inc_results.RDS"))
+
+# Figure: All diarrhea incidence ----
+
+ggplot(inc_df |> filter(severity == "All diarrhea"), 
+       aes(x = country_id, y = mean, color = country_id, shape = measure)) +
+  geom_point(position = position_dodge(width = 0.5), size = 2) +  
+  geom_errorbar(aes(ymin = lower, ymax = upper), 
+                position = position_dodge(width = 0.5), width = 0.2) + 
+  facet_grid(vax ~ endpoint, switch = "y") +  
+  labs(x = "Country", y = "Incidence per 100 child-years", 
+       shape = NULL, color = "Country") +
+  scale_color_brewer(palette = "Dark2") +  
+  theme_minimal() + 
+  theme(legend.position = "right",
+        axis.text.x = element_text(angle = 45, hjust = 1),
+        strip.placement = "outside") 
+
+ggsave(here::here("figures","inc_all_diarrhea.jpg"),width = 8, height = 5)
+
+# Figure: Severe diarrhea incidence ----
+
+ggplot(inc_df |> filter(severity == "Severe diarrhea"), 
+       aes(x = country_id, y = mean, color = country_id, shape = measure)) +
+  geom_point(position = position_dodge(width = 0.5), size = 2) +  
+  geom_errorbar(aes(ymin = lower, ymax = upper), 
+                position = position_dodge(width = 0.5), width = 0.2) + 
+  facet_grid(vax ~ endpoint, switch = "y") +  
+  labs(x = "Country", y = "Incidence per 100 child-years", 
+       shape = NULL, color = "Country") +
+  scale_color_brewer(palette = "Dark2") +  
+  theme_minimal() + 
+  theme(legend.position = "right",
+        axis.text.x = element_text(angle = 45, hjust = 1),
+        strip.placement = "outside") 
+
+ggsave(here::here("figures","inc_severe_diarrhea.jpg"),width = 8, height = 5)
+
+# VE data ----
+
+ve_df <- incidence_by_country_sim |>
+  pivot_wider(
+    names_from = vax, 
+    values_from = c(incidence_true, incidence_obs),
+    names_glue = "{.value}_{vax}"
+  ) |>
+  mutate(ve_true = 1 - (incidence_true_1/incidence_true_0),
+         ve_obs = 1 - (incidence_obs_1/incidence_obs_0)) |>
+  group_by(country_id, endpoint) |>
+  summarise(
+    true_ve_mean = mean(ve_true),
+    true_ve_lower = quantile(ve_true, 0.025),
+    true_ve_upper = quantile(ve_true, 0.975),
+    obs_ve_mean = mean(ve_obs),
+    obs_ve_lower = quantile(ve_obs, 0.025),
+    obs_ve_upper = quantile(ve_obs, 0.975)
+  ) |>
+  ungroup() |>
+  mutate(severity = ifelse(grepl("sev.",endpoint),"Severe diarrhea","All diarrhea"),
+         endpoint = ifelse(grepl("sev.",endpoint),substr(endpoint,5,20),endpoint)) |>
+  mutate(endpoint = factor(endpoint,
+                           levels = c("endpt1","endpt2.1","endpt2.2","endpt3"),
+                           labels = c("Endpoint 1:\nAny Shigella",
+                                      "Endpoint 2A:\nShigella Ct<28.8",
+                                      "Endpoint 2B:\nShigella Ct<30.4",
+                                      "Endpoint 3:\nAny Shigella +\nno other pathogen")))
+
+true_ve_df <- ve_df |>
+  select(-starts_with("obs")) |>
+  mutate(measure = "True VE") |>
+  rename(mean = true_ve_mean,
+         lower = true_ve_lower,
+         upper = true_ve_upper)
+
+obs_ve_df <- ve_df |>
+  select(-starts_with("true")) |>
+  mutate(measure = "Observed VE") |>
+  rename(mean = obs_ve_mean,
+         lower = obs_ve_lower,
+         upper = obs_ve_upper)
+
+ve_df <- true_ve_df |>
+  add_row(obs_ve_df) |>
+  mutate(country_id = factor(country_id,
+                             levels = c("BG","IN","PE","PK"),
+                             labels = c("Bangladesh","India","Peru","Pakistan")))
+
+# saveRDS(ve_df,here::here("sim data","ve_results.RDS"))
+
+# Figure: VE ----
+
+ggplot(ve_df |>
+         mutate(lower = ifelse(lower < 0,0,lower)), 
+       aes(x = country_id, y = mean, color = country_id, shape = measure)) +
+  geom_point(position = position_dodge(width = 0.5), size = 2) +  
+  geom_errorbar(aes(ymin = lower, ymax = upper), 
+                position = position_dodge(width = 0.5), width = 0.2) + 
+  facet_grid(severity ~ endpoint, switch = "y") +  
+  labs(x = "Country", y = "Vaccine Efficacy (VE)", 
+       shape = NULL, color = "Country") +
+  scale_y_continuous(labels = percent_format(scale = 100),limits = c(0,1),
+                     breaks = c(0,0.2,0.4,0.6,0.8,1)) + 
+  scale_color_brewer(palette = "Dark2") +  
+  theme_minimal() + 
+  theme(legend.position = "right",
+        axis.text.x = element_text(angle = 45, hjust = 1),
+        strip.placement = "outside") 
+
+ggsave(here::here("figures","ve_obs_true.jpg"),width = 8, height = 5)
+
