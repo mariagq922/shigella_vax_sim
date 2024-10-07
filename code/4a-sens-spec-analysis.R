@@ -35,13 +35,15 @@ sens_spec_fun <- function(df, truth, endpoint) {
 }
 
 # Loop through all endpoints and bind the results ----
-sens_spec_by_sim <- map_dfr(endpoints, function(endpoint) {
+sens_spec_by_sim <- map(endpoints, function(endpoint) {
   sens_spec_fun(df.diar, "shigella_diarrhea", endpoint)
-}) 
+}) %>% 
+  list_rbind()
 
-sev_sens_spec_by_sim  <- map_dfr(sev_endpoints, function(endpoint) {
+sev_sens_spec_by_sim  <- map(sev_endpoints, function(endpoint) {
   sens_spec_fun(df.sev.diar, "sev.shigella_diarrhea", endpoint)
-})
+}) %>% 
+  list_rbind()
 
 # Calculate CIs by country and endpoint for sensitivity and specificity ----
 metrics_by_country_ci <- sens_spec_by_sim %>%
@@ -65,7 +67,7 @@ metrics_by_country_ci <- sens_spec_by_sim %>%
                                       "Endpoint 2B:\nShigella Ct<30.4",
                                       "Endpoint 3:\nAny Shigella +\nno other pathogen")))
 
-# Figure ----
+# Format data ----
 
 sens <- metrics_by_country_ci %>%
   select(-starts_with("spec")) %>% 
@@ -87,7 +89,9 @@ df_long <- sens %>%
                              levels = c("BG","IN","PE","PK"),
                              labels = c("Bangladesh","India","Peru","Pakistan")))
 
-# Create the plot
+# saveRDS(df_long,here::here("sim data","sens_spec_results.RDS"))
+
+# Figure ----
 ggplot(df_long, aes(x = country_id, y = mean, color = country_id, shape = severity)) +
   geom_point(position = position_dodge(width = 0.5), size = 2) +  
   geom_errorbar(aes(ymin = lower, ymax = upper), 
