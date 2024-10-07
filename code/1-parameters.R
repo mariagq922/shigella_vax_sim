@@ -1,19 +1,12 @@
 pacman::p_load(dplyr)
 
 # Simulation settings ----
-n_sim <- 10 # number of simulation runs
 months_recruitment <- 12 #recruitment period for study
 
 # Trial structure parameters ----
-n_children <- 100  # Number of children in the trial
 n_months <- 12  # Trial duration in months
 age_groups <- c("12-17 months", "18-24 months")
 countries <- c("BG", "PE", "PK", "IN")
-
-# for seasonality
-transmission_info <- data.frame(calendar_init = 1, # add more than one interval if including seasonality
-                                month_start = 1,
-                                month_end = 12)
 
 # MAL-ED parameters ----
 ## IR of shigella and other diarrhea per child month
@@ -34,6 +27,8 @@ ve_infection <- 0.10  # 10% VE against infection
 ve_disease <- 0.40  # 40% VE against disease
 ve_severe_dis <- 0.60 # 60% VE against severe disease
 ve_severity <- 1-((1-ve_severe_dis)/((1-ve_infection)*(1-ve_disease))) # VE against severe symptoms, given diarrhea (from Avnika)
+# maybe it's just 1-(1-ve_severe_dis)/(1-ve_disease) ??
+# can try with just binary severity instead and it should work
 ve_ct <- 0.10  # reduction in pathogen quantity among breakthrough cases
 
 # Vaccinated parameters ----
