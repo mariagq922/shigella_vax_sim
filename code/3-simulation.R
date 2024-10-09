@@ -6,6 +6,10 @@ source(here::here("code","1-parameters.R"))
 # functions
 source(here::here("code","2-functions.R"))
 
+# set number of children and simulations
+n_simulations <- 100  # Define the number of simulations
+n_children <- 1000
+
 # Run one simulation ----
 one_sim <- simulate_trial(n_children, n_months, countries,
                           diarrhea_ir, shigella_sub, other_sub,
@@ -17,8 +21,7 @@ one_sim <- simulate_trial(n_children, n_months, countries,
 plan(multisession)  
 set.seed(2024)
 # Running simulations in parallel
-n_simulations <- 100  # Define the number of simulations
-n_children <- 1000
+
 
 simulations <- future_lapply(1:n_simulations, future.seed = TRUE, function(x) {
   simulate_trial(n_children, n_months, countries,
@@ -56,4 +59,4 @@ df <- combined_df %>%
          sev.endpt3 = ifelse(sev.diarrhea == 1 & shigella_ct < 35 & other_inf == 0,1,0)) 
 
 # save data ----
-saveRDS(df,here::here("sim data","sim_results_10042024.RDS"))
+saveRDS(df,here::here("sim data","sim_results_10082024.RDS"))
