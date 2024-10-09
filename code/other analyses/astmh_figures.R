@@ -1,10 +1,7 @@
-# make figures with Bangladesh only
-# also maybe output tables with Bangladesh parameters 
-
 # libraries ----
 pacman::p_load(dplyr,ggplot2,scales,pwr)
 
-# data ----
+# bangladesh data ----
 bang_ss <- readRDS(here::here("sim data","sens_spec_results.RDS")) %>% 
   filter(country_id == "Bangladesh")
 bang_ve <- readRDS(here::here("sim data","ve_results.RDS")) %>% 
@@ -18,7 +15,7 @@ ggplot(bang_ss, aes(x = severity, y = mean, color = severity)) +
   geom_errorbar(aes(ymin = lower, ymax = upper), 
                 position = position_dodge(width = 0.5), width = 0.2) + 
   facet_grid(measure ~ endpoint, scales = "free", switch = "y") +  
-  labs(x = "Country", y = NULL) +
+  labs(x = NULL, y = NULL) +
   scale_color_manual(values = c("All diarrhea" = "black",
                                 "Severe diarrhea" = "red"))+
   scale_y_continuous(labels = percent_format(scale = 100)) + 
@@ -54,12 +51,23 @@ ggsave(here::here("figures","astmh","bangladesh_ve.jpg"),width = 7, height = 5)
 
 bang_power <- bang_inc %>% 
   #filter(measure == "Observed") %>% 
-  mutate(mean = mean/100,
-         cum_inc = 1-(1-mean)^12) %>% 
+  mutate(mean = mean/1200,
+         risk = 1-exp(-mean*12)) %>% 
   select(-lower,-upper,-mean) %>% 
-  pivot_wider(names_from = "vax", values_from = "cum_inc") %>% 
+  pivot_wider(names_from = "vax", values_from = "risk") %>% 
   mutate(measure = factor(measure,
                           levels = c("True","Observed")))
+
+bang_true <- bang_power %>% 
+  filter(measure == "True") %>% 
+  mutate(endpoint = "True Shigella\ndiarrhea") %>% 
+  select(-measure) %>% 
+  distinct()
+
+bang_power <- bang_power %>% 
+  filter(measure == "Observed") %>% 
+  select(-measure) %>% 
+  add_row(bang_true)
   
 
 # Apply power.prop.test to each row using mapply
@@ -73,25 +81,40 @@ bang_power$sample_size2 <- mapply(function(p1, p2) {
   pwr.2p.test(h = ES.h(p1 = p1, p2 = p2), sig.level = 0.05, power = .80)$n
 }, bang_power$Placebo, bang_power$Vaccine)
 
+bang_power$total_sample <- bang_power$sample_size*2
+
+bang_power$endpoint <- factor(bang_power$endpoint,
+                              levels = c("True Shigella\ndiarrhea",
+                                         "Endpoint 1:\nAny Shigella",
+                                         "Endpoint 2A:\nShigella Ct<28.8",
+                                         "Endpoint 2B:\nShigella Ct<30.4",
+                                         "Endpoint 3:\nAny Shigella +\nno other pathogen"))
+
 # From epiR gives different results
-# epi.sscohortt(irexp1 = 0.0493, irexp0 = 0.080478, FT = 12, n = NA, power = 0.80, r = 1, 
-#               design = 1, sided.test = 1, nfractional = FALSE, conf.level = 0.95)$n.total
+library(epiR)
+epi.sscohortt(irexp1 = 0.0493, irexp0 = 0.0805, FT = 12, n = NA, power = 0.80, r = 1,
+              design = 1, sided.test = 1, nfractional = FALSE, conf.level = 0.95)$n.total
+
+epi.sscohortt(irexp1 = 0.0481159174, irexp0 = 0.07732515, FT = 12, n = NA, power = 0.80, r = 1,
+              design = 1, sided.test = 1, nfractional = FALSE, conf.level = 0.95)$n.total
+
+epi.sscohortc(irexp1 = 0.4466, irexp0 = 0.6193, pexp = 0.5, n = NA, power = 0.80, r = 1,
+              design = 1, sided.test = 1, nfractional = FALSE, conf.level = 0.95)$n.total
 
 # sample size figure ----
-ggplot(bang_power, aes(x = endpoint, y = sample_size, fill = measure)) +
-  geom_bar(stat = "identity", position = position_dodge(width = 0.6), width = 0.6) +  # Skinny bars with dodge
-  geom_text(aes(label = round(sample_size)), 
-            position = position_dodge(width = 0.6), 
+ggplot(bang_power, aes(x = endpoint, y = total_sample)) +
+  geom_bar(stat = "identity", width = 0.6) +  # Skinny bars with dodge
+  geom_text(aes(label = round(total_sample)), 
             vjust = -0.5, size = 3) +  # Text on top of the bars, slightly above the bar
   facet_grid(severity ~ .) +  # Separate top and bottom panels by severity
-  labs(x = NULL, y = "Participants per group",
+  labs(x = NULL, y = "Number of participants",
        fill = "Incidence") +
-  ylim(0,1100)+
+  ylim(0,3300)+
   scale_fill_brewer(palette = "Dark2") +
   theme_minimal() +
   theme(legend.position = "bottom")  # Adjust legend position
 
-ggsave(here::here("figures","astmh","bangladesh_power.jpg"),width = 5.5, height = 5)
+ggsave(here::here("figures","astmh","bangladesh_power.jpg"),width = 6.5, height = 5)
 
 # parameters ----
 ## IR of shigella and other diarrhea per child month
