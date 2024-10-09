@@ -99,17 +99,17 @@ incidence_by_country_ci <- incidence_by_country_sim |>
 true_df <- incidence_by_country_ci %>% 
   select(-starts_with("obs_")) %>% 
   mutate(measure = "True") %>% 
-  mutate(mean = true_incidence_mean*100,
-         lower = true_incidence_lower*100,
-         upper = true_incidence_upper*100) %>% 
+  mutate(mean = true_incidence_mean*12*100, # to go from 1 child-month to 100 child-years
+         lower = true_incidence_lower*12*100,
+         upper = true_incidence_upper*12*100) %>% 
   select(-starts_with("true_"))
 
 obs_df <- incidence_by_country_ci %>% 
   select(-starts_with("true_")) %>% 
   mutate(measure = "Observed") %>% 
-  mutate(mean = obs_incidence_mean*100,
-         lower = obs_incidence_lower*100,
-         upper = obs_incidence_upper*100) %>% 
+  mutate(mean = obs_incidence_mean*12*100,
+         lower = obs_incidence_lower*12*100,
+         upper = obs_incidence_upper*12*100) %>% 
   select(-starts_with("obs_"))
 
 inc_df <- true_df %>% 
