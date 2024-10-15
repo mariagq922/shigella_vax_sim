@@ -29,6 +29,7 @@ ggsave(here::here("figures","astmh","bangladesh_sens_spec.jpg"),width = 7, heigh
 # VE figure ----
 ggplot(bang_ve |>
          mutate(lower = ifelse(lower < 0,0,lower)) |>
+         filter(measure %in% c("True VE","Observed VE")) |>
          mutate(measure = factor(measure,
                                  levels = c("True VE","Observed VE"))), 
        aes(x = measure, y = mean, color = measure)) +
@@ -46,6 +47,27 @@ ggplot(bang_ve |>
         strip.placement = "outside") 
 
 ggsave(here::here("figures","astmh","bangladesh_ve.jpg"),width = 7, height = 5)
+
+# VE bias figure ----
+ggplot(bang_ve |>
+         filter(measure == "VE Bias"), 
+       aes(x = severity, y = mean, color = severity)) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "grey", size = 0.8) +
+  geom_point(position = position_dodge(width = 0.5), size = 2) +  
+  geom_errorbar(aes(ymin = lower, ymax = upper), 
+                position = position_dodge(width = 0.5), width = 0.2) + 
+  facet_grid(. ~ endpoint) +  
+  scale_y_continuous(labels = percent_format(scale = 100),limits = c(-0.9,0.9),
+                     breaks = c(-0.8,-0.6,-0.4,-0.2,0,0.2,0.4,0.6,0.8)) + 
+  labs(x = NULL, y = "Bias in observed VE") +
+  scale_color_manual(values = c("All diarrhea" = "black",
+                                "Severe diarrhea" = "red"))+
+  theme_minimal() + 
+  theme(legend.position = "none",
+        axis.text.x = element_text(angle = 45, hjust = 1),
+        strip.placement = "outside") 
+  
+ggsave(here::here("figures","astmh","bangladesh_ve_bias.jpg"),width = 7, height = 5)
 
 # power calculation ----
 

@@ -8,7 +8,7 @@ pacman::p_load(dplyr,
                scales)
 
 # data ----
-df <- readRDS(here::here("sim data","sim_results_10042024.RDS"))
+df <- readRDS(here::here("sim data","sim_results_10082024.RDS"))
 
 # List of endpoints to evaluate ----
 endpoints <- c("endpt1", "endpt2.1", "endpt2.2", "endpt3")
@@ -68,7 +68,8 @@ incidence_by_country_sim <- person_time_data |>
   group_by(sim, country_id, vax, endpoint) |>
   summarise(
     incidence_true = sum(true_event) / sum(person_time_true),
-    incidence_obs = sum(obs_event) / sum(person_time_obs)
+    incidence_obs = sum(obs_event) / sum(person_time_obs),
+    incidence_bias = incidence_obs-incidence_true
   )
 
 # Calculate CIs by country for incidence
@@ -80,7 +81,10 @@ incidence_by_country_ci <- incidence_by_country_sim |>
     true_incidence_upper = quantile(incidence_true, 0.975),
     obs_incidence_mean = mean(incidence_obs),
     obs_incidence_lower = quantile(incidence_obs, 0.025),
-    obs_incidence_upper = quantile(incidence_obs, 0.975)
+    obs_incidence_upper = quantile(incidence_obs, 0.975),
+    bias_incidence_mean = mean(incidence_bias),
+    bias_incidence_lower = quantile(incidence_bias, 0.025),
+    bias_incidence_upper = quantile(incidence_bias, 0.975)
   ) |>
   ungroup() |>
   mutate(severity = ifelse(grepl("sev.",endpoint),"Severe diarrhea","All diarrhea"),
@@ -97,7 +101,7 @@ incidence_by_country_ci <- incidence_by_country_sim |>
 
 # Format incidence data ----
 true_df <- incidence_by_country_ci %>% 
-  select(-starts_with("obs_")) %>% 
+  select(-starts_with("obs_"),-starts_with("bias_")) %>% 
   mutate(measure = "True") %>% 
   mutate(mean = true_incidence_mean*12*100, # to go from 1 child-month to 100 child-years
          lower = true_incidence_lower*12*100,
@@ -105,15 +109,24 @@ true_df <- incidence_by_country_ci %>%
   select(-starts_with("true_"))
 
 obs_df <- incidence_by_country_ci %>% 
-  select(-starts_with("true_")) %>% 
+  select(-starts_with("true_"),-starts_with("bias_")) %>% 
   mutate(measure = "Observed") %>% 
   mutate(mean = obs_incidence_mean*12*100,
          lower = obs_incidence_lower*12*100,
          upper = obs_incidence_upper*12*100) %>% 
   select(-starts_with("obs_"))
 
+bias_df <- incidence_by_country_ci %>% 
+  select(-starts_with("true_"),-starts_with("obs_")) %>% 
+  mutate(measure = "Bias") %>% 
+  mutate(mean = bias_incidence_mean*12*100,
+         lower = bias_incidence_lower*12*100,
+         upper = bias_incidence_upper*12*100) %>% 
+  select(-starts_with("bias_"))
+
 inc_df <- true_df %>% 
   add_row(obs_df) %>% 
+  add_row(bias_df) %>% 
   mutate(country_id = factor(country_id,
                              levels = c("BG","IN","PE","PK"),
                              labels = c("Bangladesh","India","Peru","Pakistan")))
@@ -122,7 +135,8 @@ inc_df <- true_df %>%
 
 # Figure: All diarrhea incidence ----
 
-ggplot(inc_df |> filter(severity == "All diarrhea"), 
+ggplot(inc_df |> filter(severity == "All diarrhea",
+                        measure %in% c("True","Observed")), 
        aes(x = country_id, y = mean, color = country_id, shape = measure)) +
   geom_point(position = position_dodge(width = 0.5), size = 2) +  
   geom_errorbar(aes(ymin = lower, ymax = upper), 
@@ -159,13 +173,15 @@ ggsave(here::here("figures","inc_severe_diarrhea.jpg"),width = 8, height = 5)
 # VE data ----
 
 ve_df <- incidence_by_country_sim |>
+  select(-incidence_bias) |>
   pivot_wider(
     names_from = vax, 
     values_from = c(incidence_true, incidence_obs),
     names_glue = "{.value}_{vax}"
   ) |>
   mutate(ve_true = 1 - (incidence_true_1/incidence_true_0),
-         ve_obs = 1 - (incidence_obs_1/incidence_obs_0)) |>
+         ve_obs = 1 - (incidence_obs_1/incidence_obs_0),
+         ve_bias = ve_obs-ve_true) |>
   group_by(country_id, endpoint) |>
   summarise(
     true_ve_mean = mean(ve_true),
@@ -173,7 +189,10 @@ ve_df <- incidence_by_country_sim |>
     true_ve_upper = quantile(ve_true, 0.975),
     obs_ve_mean = mean(ve_obs),
     obs_ve_lower = quantile(ve_obs, 0.025),
-    obs_ve_upper = quantile(ve_obs, 0.975)
+    obs_ve_upper = quantile(ve_obs, 0.975),
+    bias_ve_mean = mean(ve_bias),
+    bias_ve_lower = quantile(ve_bias, 0.025),
+    bias_ve_upper = quantile(ve_bias, 0.975)
   ) |>
   ungroup() |>
   mutate(severity = ifelse(grepl("sev.",endpoint),"Severe diarrhea","All diarrhea"),
@@ -186,30 +205,40 @@ ve_df <- incidence_by_country_sim |>
                                       "Endpoint 3:\nAny Shigella +\nno other pathogen")))
 
 true_ve_df <- ve_df |>
-  select(-starts_with("obs")) |>
+  select(-starts_with("obs"),-starts_with("bias")) |>
   mutate(measure = "True VE") |>
   rename(mean = true_ve_mean,
          lower = true_ve_lower,
          upper = true_ve_upper)
 
 obs_ve_df <- ve_df |>
-  select(-starts_with("true")) |>
+  select(-starts_with("true"),-starts_with("bias")) |>
   mutate(measure = "Observed VE") |>
   rename(mean = obs_ve_mean,
          lower = obs_ve_lower,
          upper = obs_ve_upper)
 
+bias_ve_df <- ve_df |>
+  select(-starts_with("obs"),-starts_with("true")) |>
+  mutate(measure = "VE Bias") |>
+  rename(mean = bias_ve_mean,
+         lower = bias_ve_lower,
+         upper = bias_ve_upper)
+
 ve_df <- true_ve_df |>
-  add_row(obs_ve_df) |>
+  add_row(obs_ve_df) |> 
+  add_row(bias_ve_df) |>
   mutate(country_id = factor(country_id,
                              levels = c("BG","IN","PE","PK"),
                              labels = c("Bangladesh","India","Peru","Pakistan")))
 
 # saveRDS(ve_df,here::here("sim data","ve_results.RDS"))
+ve_df <- readRDS(here::here("sim data","ve_results.RDS"))
 
 # Figure: VE ----
 
 ggplot(ve_df |>
+         filter(measure %in% c("True VE","Observed VE")) |>
          mutate(lower = ifelse(lower < 0,0,lower)), 
        aes(x = country_id, y = mean, color = country_id, shape = measure)) +
   geom_point(position = position_dodge(width = 0.5), size = 2) +  
@@ -227,4 +256,8 @@ ggplot(ve_df |>
         strip.placement = "outside") 
 
 ggsave(here::here("figures","ve_obs_true.jpg"),width = 8, height = 5)
+
+
+# Figure VE bias ----
+
 
