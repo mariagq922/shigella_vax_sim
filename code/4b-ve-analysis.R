@@ -7,7 +7,7 @@ pacman::p_load(dplyr,
                purrr,
                scales)
 
-# data ----
+# simulation data ----
 df <- readRDS(here::here("sim data","sim_results_10082024.RDS"))
 
 # List of endpoints to evaluate ----
@@ -132,6 +132,7 @@ inc_df <- true_df %>%
                              labels = c("Bangladesh","India","Peru","Pakistan")))
 
 # saveRDS(inc_df,here::here("sim data","inc_results.RDS"))
+inc_df <- readRDS(here::here("sim data","inc_results.RDS"))
 
 # Figure: All diarrhea incidence ----
 
@@ -259,5 +260,25 @@ ggsave(here::here("figures","ve_obs_true.jpg"),width = 8, height = 5)
 
 
 # Figure VE bias ----
+ggplot(ve_df |> 
+         filter(measure == "VE Bias"), 
+       aes(x = country_id, y = mean, color = country_id, shape = severity)) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "grey", size = 0.8) +
+  geom_point(position = position_dodge(width = 0.5), size = 2) +  
+  geom_errorbar(aes(ymin = lower, ymax = upper), 
+                position = position_dodge(width = 0.5), width = 0.2) + 
+  facet_grid(. ~ endpoint) +  
+  scale_y_continuous(labels = scales::percent_format(scale = 100), 
+                     limits = c(-1, 1),
+                     breaks = c(-0.8, -0.6, -0.4, -0.2, 0, 0.2, 0.4, 0.6, 0.8)) + 
+  labs(x = "Country", y = "Bias in observed VE",
+       shape = NULL) +
+  scale_color_brewer(palette = "Dark2") +  
+  theme_minimal() + 
+  theme(legend.position = "bottom",
+        axis.text.x = element_text(angle = 45, hjust = 1),
+        strip.placement = "outside") +
+  guides(color = "none") # Hide the legend for color
 
+ggsave(here::here("figures","ve_bias.jpg"),width = 8, height = 5)
 

@@ -90,6 +90,7 @@ df_long <- sens %>%
                              labels = c("Bangladesh","India","Peru","Pakistan")))
 
 # saveRDS(df_long,here::here("sim data","sens_spec_results.RDS"))
+df_long <- readRDS(here::here("sim data","sens_spec_results.RDS"))
 
 # Figure ----
 ggplot(df_long, aes(x = country_id, y = mean, color = country_id, shape = severity)) +
