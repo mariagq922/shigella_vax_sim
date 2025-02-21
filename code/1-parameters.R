@@ -41,7 +41,10 @@ shigella_sub <- shigella_sub %>%
 severity <- severity %>% 
   mutate(vax_mean_sev = ifelse(type == "Shigella",
                                mean_sev * (1-ve_severity),
-                               mean_sev))
+                               mean_sev),
+         vax_p_gems = ifelse(type == "Shigella",
+                                p_gems * (1-ve_severity),
+                                p_gems))
 shigella_ct <- shigella_ct %>% 
   mutate(vax_mean_ct = mean_ct * (1+ve_ct)) %>% # does this make sense???
   mutate(vax_mean_ct = ifelse(vax_mean_ct > 35, 34.9,vax_mean_ct))

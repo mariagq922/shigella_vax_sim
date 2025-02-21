@@ -23,7 +23,8 @@ diarrhea_lambda <- function(data,
   ir_other <- data$IR_other[data$country_id == country &
                               data$agegrp == age_group]
   
-  return(c(ir_shigella,ir_other))
+  return(c(ir_shigella = ir_shigella,
+           ir_other = ir_other))
 }
 
 # assign severity score 
@@ -43,15 +44,20 @@ assign_severity <- function(data,
   if (vax_status == 1) {
     # using a discretized normal distribution
     shigella_score <- round(pmin(pmax(rnorm(1, sdata$vax_mean_sev, sdata$sd_sev), 1), 12))
+    shigella_gemsmsd <- rbinom(1, 1, sdata$vax_p_gems)
     
   } else {
     shigella_score <- round(pmin(pmax(rnorm(1, sdata$mean_sev, sdata$sd_sev), 1), 12))
-    
+    shigella_gemsmsd <- rbinom(1, 1, sdata$p_gems)
   }
   
   other_score <- round(pmin(pmax(rnorm(1, odata$mean_sev, odata$sd_sev), 1), 12))
+  other_gemsmsd <- rbinom(1, 1, odata$p_gems)
   
-  return(c(shigella_score,other_score))
+  return(c(shigella_score = shigella_score,
+           shigella_gemsmsd = shigella_gemsmsd,
+           other_score = other_score,
+           other_gemsmsd = other_gemsmsd))
 }
 
 # assign Ct value to shigella infection
@@ -158,14 +164,26 @@ simulate_trial <- function(n_children, n_months, countries,
     rowwise() %>% 
     mutate(shigella_score = ifelse(shigella_diarrhea == 1,
                                    assign_severity(severity,
-                                                   vax,agegrp,country_id)[1],
+                                                   vax,agegrp,country_id)["shigella_score"],
                                    NA),
            shigella_severity = ifelse(shigella_score >= 6,"Severe","Mild"),
+           shigella_gemsmsd = ifelse(shigella_diarrhea == 1,
+                                     assign_severity(severity,
+                                                     vax,agegrp,country_id)["shigella_gemsmsd"],
+                                       NA),
+           shigella_any_severity = ifelse(shigella_severity == "Severe" |
+                                            shigella_gemsmsd == 1, "Severe", "Mild"),
            other_score = ifelse(other_diarrhea == 1,
                                 assign_severity(severity,
-                                                vax,agegrp,country_id)[2],
+                                                vax,agegrp,country_id)["other_score"],
                                 NA),
-           other_severity = ifelse(other_score >= 6, "Severe","Mild")) %>% 
+           other_severity = ifelse(other_score >= 6, "Severe","Mild"),
+           other_gemsmsd = ifelse(other_diarrhea == 1,
+                                     assign_severity(severity,
+                                                     vax,agegrp,country_id)["other_gemsmsd"],
+                                     NA),
+           other_any_severity = ifelse(other_severity == "Severe" |
+                                         other_gemsmsd == 1, "Severe", "Mild")) %>% 
     ungroup()
   
   # Determine shigella subclinical infections
@@ -182,7 +200,7 @@ simulate_trial <- function(n_children, n_months, countries,
     rowwise() %>% 
     mutate(shigella_ct = case_when(shigella_diarrhea == 1 ~ assign_shig_ct(shigella_ct,
                                                                            vax,agegrp,country_id,
-                                                                           "Diarrhea",shigella_severity),
+                                                                           "Diarrhea",shigella_any_severity),
                                    shigella_sub == 1 ~ assign_shig_ct(shigella_ct,
                                                                       vax,agegrp,country_id,
                                                                       "Subclinical","Subclinical"))) %>% 
