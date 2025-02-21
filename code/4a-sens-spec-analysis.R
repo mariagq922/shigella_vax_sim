@@ -6,15 +6,18 @@ pacman::p_load(dplyr,
                scales)
 
 # data ----
-df <- readRDS(here::here("sim data","sim_results_10042024.RDS"))
+df <- readRDS(here::here("sim data","sim_results_ve_0.1_0.4_0.15_0.1.RDS"))
 df.diar <- df %>% 
   filter(diarrhea == 1)
-df.sev.diar <- df.diar %>% 
-  filter(sev.diarrhea == 1)
+df.sev.score.diar <- df.diar %>% 
+  filter(sev.score.diarrhea == 1)
+df.sev.gems.diar <- df.diar %>% 
+  filter(sev.gems.diarrhea == 1)
 
 # List of endpoints to evaluate ----
 endpoints <- c("endpt1", "endpt2.1", "endpt2.2", "endpt3")
-sev_endpoints <- c("sev.endpt1", "sev.endpt2.1", "sev.endpt2.2", "sev.endpt3")
+sevscore_endpoints <- c("sev1.endpt1", "sev1.endpt2.1", "sev1.endpt2.2", "sev1.endpt3")
+sevgems_endpoints <- c("sev2.endpt1", "sev2.endpt2.1", "sev2.endpt2.2", "sev2.endpt3")
 
 # Function to calculate sensitivity and specificity for each endpoint -----
 sens_spec_fun <- function(df, truth, endpoint) {
@@ -40,14 +43,20 @@ sens_spec_by_sim <- map(endpoints, function(endpoint) {
 }) %>% 
   list_rbind()
 
-sev_sens_spec_by_sim  <- map(sev_endpoints, function(endpoint) {
-  sens_spec_fun(df.sev.diar, "sev.shigella_diarrhea", endpoint)
+sevscore_sens_spec_by_sim  <- map(sevscore_endpoints, function(endpoint) {
+  sens_spec_fun(df.sev.score.diar, "sev.score.shigella_diarrhea", endpoint)
+}) %>% 
+  list_rbind()
+
+sevgems_sens_spec_by_sim  <- map(sevgems_endpoints, function(endpoint) {
+  sens_spec_fun(df.sev.gems.diar, "sev.gems.shigella_diarrhea", endpoint)
 }) %>% 
   list_rbind()
 
 # Calculate CIs by country and endpoint for sensitivity and specificity ----
 metrics_by_country_ci <- sens_spec_by_sim %>%
-  add_row(sev_sens_spec_by_sim) %>% 
+  add_row(sevscore_sens_spec_by_sim) %>% 
+  add_row(sevgems_sens_spec_by_sim) %>% 
   group_by(country_id, endpoint) %>%
   summarise(
     sens_mean = mean(sensitivity, na.rm = TRUE),
@@ -58,8 +67,11 @@ metrics_by_country_ci <- sens_spec_by_sim %>%
     spec_upper = quantile(specificity, 0.975, na.rm = TRUE)
   ) %>%
   ungroup() %>% 
-  mutate(severity = ifelse(grepl("sev.",endpoint),"Severe diarrhea","All diarrhea"),
-         endpoint = ifelse(grepl("sev.",endpoint),substr(endpoint,5,20),endpoint)) %>% 
+  mutate(severity = case_when(grepl("sev1.",endpoint) ~ "MAL-ED Score >=6",
+                              grepl("sev2.",endpoint) ~ "GEMS MSD",
+                              TRUE ~ "All diarrhea"),
+         endpoint = ifelse(grepl("sev1.",endpoint) | grepl("sev2.",endpoint),
+                           substr(endpoint,6,20),endpoint)) %>% 
   mutate(endpoint = factor(endpoint,
                            levels = c("endpt1","endpt2.1","endpt2.2","endpt3"),
                            labels = c("Endpoint 1:\nAny Shigella",
@@ -89,8 +101,8 @@ df_long <- sens %>%
                              levels = c("BG","IN","PE","PK"),
                              labels = c("Bangladesh","India","Peru","Pakistan")))
 
-# saveRDS(df_long,here::here("sim data","sens_spec_results.RDS"))
-df_long <- readRDS(here::here("sim data","sens_spec_results.RDS"))
+# saveRDS(df_long,here::here("clean data","sens_spec_results.RDS"))
+df_long <- readRDS(here::here("clean data","sens_spec_results.RDS"))
 
 # Figure ----
 ggplot(df_long, aes(x = country_id, y = mean, color = country_id, shape = severity)) +
@@ -107,4 +119,4 @@ ggplot(df_long, aes(x = country_id, y = mean, color = country_id, shape = severi
         axis.text.x = element_text(angle = 45, hjust = 1),
         strip.placement = "outside") 
 
-ggsave(here::here("figures","sens_spec.jpg"),width = 8, height = 5)
+ggsave(here::here("figures","sens_spec.jpg"),width = 10, height = 6)
