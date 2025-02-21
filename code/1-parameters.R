@@ -25,26 +25,31 @@ other_ct <- readRDS(here::here("sim param data","other_ct.RDS"))
 # Vaccine efficacy assumptions ----
 ve_infection <- 0.10  # 10% VE against infection
 ve_disease <- 0.40  # 40% VE against disease
-ve_severe_dis <- 0.60 # 60% VE against severe disease
-# ve_severity <- 1-((1-ve_severe_dis)/((1-ve_infection)*(1-ve_disease))) # VE against severe symptoms, given diarrhea (from Avnika)
 ve_severity <- 0.15
-# maybe it's just 1-(1-ve_severe_dis)/(1-ve_disease) ??
-# can try with just binary severity instead and it should work
 ve_ct <- 0.10  # reduction in pathogen quantity among breakthrough cases
 
-# Vaccinated parameters ----
-diarrhea_ir <- diarrhea_ir %>% 
-  mutate(vax_IR_shigella = IR_shigella * (1-ve_disease))
-shigella_sub <- shigella_sub %>% 
-  left_join(diarrhea_ir,by=c("country_id","agegrp")) %>% 
-  mutate(vax_predicted_prob = (predicted_prob + (IR_shigella - vax_IR_shigella)) * (1-ve_infection))
-severity <- severity %>% 
-  mutate(vax_mean_sev = ifelse(type == "Shigella",
-                               mean_sev * (1-ve_severity),
-                               mean_sev),
-         vax_p_gems = ifelse(type == "Shigella",
-                                p_gems * (1-ve_severity),
-                                p_gems))
-shigella_ct <- shigella_ct %>% 
-  mutate(vax_mean_ct = mean_ct * (1+ve_ct)) %>% # does this make sense???
-  mutate(vax_mean_ct = ifelse(vax_mean_ct > 35, 34.9,vax_mean_ct))
+f.param <- function(ve_infection,
+                    ve_disease,
+                    ve_severity,
+                    ve_ct) {
+  diarrhea_ir <- diarrhea_ir %>% 
+    mutate(vax_IR_shigella = IR_shigella * (1-ve_disease))
+  shigella_sub <- shigella_sub %>% 
+    left_join(diarrhea_ir,by=c("country_id","agegrp")) %>% 
+    mutate(vax_predicted_prob = (predicted_prob + (IR_shigella - vax_IR_shigella)) * (1-ve_infection))
+  severity <- severity %>% 
+    mutate(vax_mean_sev = ifelse(type == "Shigella",
+                                 mean_sev * (1-ve_severity),
+                                 mean_sev),
+           vax_p_gems = ifelse(type == "Shigella",
+                               p_gems * (1-ve_severity),
+                               p_gems))
+  shigella_ct <- shigella_ct %>% 
+    mutate(vax_mean_ct = mean_ct * (1+ve_ct)) %>% # does this make sense???
+    mutate(vax_mean_ct = ifelse(vax_mean_ct > 35, 34.9,vax_mean_ct))
+  
+  return(list(diarrhea_ir=diarrhea_ir,
+         shigella_sub=shigella_sub,
+         severity=severity,
+         shigella_ct=shigella_ct))
+}
