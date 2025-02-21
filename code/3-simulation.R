@@ -29,8 +29,14 @@ one_sim_cpp <- simulate_trial(n_children, n_months, countries,
 # Define multiple VE parameter sets
 ve_params_list <- list(
   list(ve_infection = 0.10, ve_disease = 0.40, ve_severity = 0.15, ve_ct = 0.10),
-  list(ve_infection = 0.20, ve_disease = 0.50, ve_severity = 0.20, ve_ct = 0.15),
-  list(ve_infection = 0.30, ve_disease = 0.60, ve_severity = 0.25, ve_ct = 0.20)
+  list(ve_infection = 0.00, ve_disease = 0.40, ve_severity = 0.15, ve_ct = 0.10),
+  list(ve_infection = 0.20, ve_disease = 0.40, ve_severity = 0.15, ve_ct = 0.10),
+  list(ve_infection = 0.10, ve_disease = 0.30, ve_severity = 0.15, ve_ct = 0.10),
+  list(ve_infection = 0.10, ve_disease = 0.50, ve_severity = 0.15, ve_ct = 0.10),
+  list(ve_infection = 0.10, ve_disease = 0.40, ve_severity = 0.00, ve_ct = 0.10),
+  list(ve_infection = 0.10, ve_disease = 0.40, ve_severity = 0.30, ve_ct = 0.10),
+  list(ve_infection = 0.10, ve_disease = 0.40, ve_severity = 0.15, ve_ct = 0.00),
+  list(ve_infection = 0.10, ve_disease = 0.40, ve_severity = 0.15, ve_ct = 0.20)
 )
 
 # Set number of children and simulations
