@@ -101,22 +101,5 @@ df_long <- sens %>%
                              levels = c("BG","IN","PE","PK"),
                              labels = c("Bangladesh","India","Peru","Pakistan")))
 
-# saveRDS(df_long,here::here("clean data","sens_spec_results.RDS"))
-df_long <- readRDS(here::here("clean data","sens_spec_results.RDS"))
+saveRDS(df_long,here::here("clean data","sens_spec_results.RDS"))
 
-# Figure ----
-ggplot(df_long, aes(x = country_id, y = mean, color = country_id, shape = severity)) +
-  geom_point(position = position_dodge(width = 0.5), size = 2) +  
-  geom_errorbar(aes(ymin = lower, ymax = upper), 
-                position = position_dodge(width = 0.5), width = 0.2) + 
-  facet_grid(measure ~ endpoint, scales = "free", switch = "y") +  
-  labs(x = "Country", y = NULL, 
-       shape = "Severity", color = "Country") +
-  scale_y_continuous(labels = percent_format(scale = 100)) + 
-  scale_color_brewer(palette = "Dark2") +  
-  theme_minimal() + 
-  theme(legend.position = "right",
-        axis.text.x = element_text(angle = 45, hjust = 1),
-        strip.placement = "outside") 
-
-ggsave(here::here("figures","sens_spec.jpg"),width = 10, height = 6)
