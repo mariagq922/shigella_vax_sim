@@ -76,6 +76,8 @@ incidence_by_country_sim <- person_time_data |>
               distinct(), by = c("sim","country_id","child")) |>
   group_by(sim, country_id, vax, endpoint) |>
   summarise(
+    risk_true = mean(true_event),
+    risk_obs = mean(obs_event),
     incidence_true = sum(true_event) / sum(person_time_true),
     incidence_obs = sum(obs_event) / sum(person_time_obs),
     incidence_bias = incidence_obs-incidence_true
@@ -85,6 +87,12 @@ incidence_by_country_sim <- person_time_data |>
 incidence_by_country_ci <- incidence_by_country_sim |>
   group_by(country_id, vax, endpoint) |>
   summarise(
+    true_risk_mean = mean(risk_true),
+    true_risk_lower = quantile(risk_true, 0.025),
+    true_risk_upper = quantile(risk_true, 0.975),
+    obs_risk_mean = mean(risk_obs),
+    obs_risk_lower = quantile(risk_obs, 0.025),
+    obs_risk_upper = quantile(risk_obs, 0.975),
     true_incidence_mean = mean(incidence_true),
     true_incidence_lower = quantile(incidence_true, 0.025),
     true_incidence_upper = quantile(incidence_true, 0.975),
@@ -145,6 +153,32 @@ inc_df <- true_df %>%
 
 # saveRDS(inc_df,here::here("sim data","inc_results.RDS"))
 inc_df <- readRDS(here::here("sim data","inc_results.RDS"))
+
+# Format risk data ----
+true_risk_df <- incidence_by_country_ci %>% 
+  select(-starts_with("obs_"),-starts_with("bias_")) %>% 
+  mutate(measure = "True") %>% 
+  mutate(mean = true_risk_mean, 
+         lower = true_risk_lower,
+         upper = true_risk_upper) %>% 
+  select(-starts_with("true_"))
+
+obs_risk_df <- incidence_by_country_ci %>% 
+  select(-starts_with("true_"),-starts_with("bias_")) %>% 
+  mutate(measure = "Observed") %>% 
+  mutate(mean = obs_risk_mean,
+         lower = obs_risk_lower,
+         upper = obs_risk_upper) %>% 
+  select(-starts_with("obs_"))
+
+risk_df <- true_risk_df %>% 
+  add_row(obs_risk_df) %>% 
+  mutate(country_id = factor(country_id,
+                             levels = c("BG","IN","PE","PK"),
+                             labels = c("Bangladesh","India","Peru","Pakistan")))
+
+# saveRDS(risk_df,here::here("sim data","risk_results.RDS"))
+risk_df <- readRDS(here::here("sim data","risk_results.RDS"))
 
 # Figure: All diarrhea incidence ----
 
