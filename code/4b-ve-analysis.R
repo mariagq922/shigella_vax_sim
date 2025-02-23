@@ -153,9 +153,8 @@ f.proc.ve <- function(df) {
                                labels = c("Bangladesh","India","Peru","Pakistan")))
   
   # VE data ----
-  
   ve_df <- incidence_by_country_sim |>
-    select(-incidence_bias) |>
+    select(sim,country_id,vax,endpoint,incidence_true,incidence_obs) |>
     mutate(incidence_true = ifelse(incidence_true == 0, 1e-20, incidence_true),
            incidence_obs = ifelse(incidence_obs == 0, 1e-20, incidence_obs)) |>
     pivot_wider(
