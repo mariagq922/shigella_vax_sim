@@ -16,59 +16,6 @@ sevgems_endpoints <- c("sev2.endpt1", "sev2.endpt2.1", "sev2.endpt2.2", "sev2.en
 # Functions ----
 source(here::here("code","4a-sens-spec-analysis.R"))
 source(here::here("code","4b-ve-analysis.R"))
-################################################################################
-
-# load data ----
-# df.main        <- readRDS(here::here("sim data","sim_results_ve_0.1_0.4_0.15_0.1.RDS"))
-# df.ve.inf0.0   <- readRDS(here::here("sim data","sim_results_ve_0_0.4_0.15_0.1.RDS"))
-# df.ve.inf0.2   <- readRDS(here::here("sim data","sim_results_ve_0.2_0.4_0.15_0.1.RDS"))
-# df.ve.dis0.3   <- readRDS(here::here("sim data","sim_results_ve_0.1_0.3_0.15_0.1.RDS"))
-# df.ve.dis0.5   <- readRDS(here::here("sim data","sim_results_ve_0.1_0.5_0.15_0.1.RDS"))
-# df.ve.sev0.0   <- readRDS(here::here("sim data","sim_results_ve_0.1_0.4_0_0.1.RDS"))
-# df.ve.sev0.3   <- readRDS(here::here("sim data","sim_results_ve_0.1_0.4_0.3_0.1.RDS"))
-# df.ve.ct0.0    <- readRDS(here::here("sim data","sim_results_ve_0.1_0.4_0.15_0.RDS"))
-# df.ve.ct0.2    <- readRDS(here::here("sim data","sim_results_ve_0.1_0.4_0.15_0.2.RDS"))
-
-datasets <- list(
-  "Main"      = readRDS(here::here("sim data", "sim_results_ve_0.1_0.4_0.15_0.1.RDS")),
-  "VE.inf0.0" = readRDS(here::here("sim data", "sim_results_ve_0_0.4_0.15_0.1.RDS")),
-  "VE.inf0.2" = readRDS(here::here("sim data", "sim_results_ve_0.2_0.4_0.15_0.1.RDS")),
-  "VE.dis0.3" = readRDS(here::here("sim data", "sim_results_ve_0.1_0.3_0.15_0.1.RDS")),
-  "VE.dis0.5" = readRDS(here::here("sim data", "sim_results_ve_0.1_0.5_0.15_0.1.RDS")),
-  "VE.sev0.0" = readRDS(here::here("sim data", "sim_results_ve_0.1_0.4_0_0.1.RDS")),
-  "VE.sev0.3" = readRDS(here::here("sim data", "sim_results_ve_0.1_0.4_0.3_0.1.RDS")),
-  "VE.ct0.0"  = readRDS(here::here("sim data", "sim_results_ve_0.1_0.4_0.15_0.RDS")),
-  "VE.ct0.2"  = readRDS(here::here("sim data", "sim_results_ve_0.1_0.4_0.15_0.2.RDS"))
-)
-
-# estimate sensitivity and specificity ----
-ss_combined <- map_dfr(names(datasets), function(scenario) {
-  f.proc.ss(datasets[[scenario]]) %>%
-    mutate(scenario = scenario)
-})
-
-saveRDS(ss_combined,here::here("clean data","sens_spec_results.RDS"))
-
-# estimate incidence, risk, and ve ----
-
-for (scenario in names(datasets)) {
-  result <- f.proc.ve(datasets[[scenario]])
-  result <- map(result, ~ mutate(.x, scenario = scenario))  # Add scenario column
-  saveRDS(result, file = here::here("clean data","scenario ve results",paste0(scenario, ".rds")))
-}
-
-# Load results when needed
-ve_results <- map(names(datasets), ~ readRDS(here::here("clean data","scenario ve results",paste0(.x, ".rds"))))
-names(ve_results) <- names(datasets)
-
-# Extract & combine each type of data frame
-inc_df  <- bind_rows(map(ve_results, "incidence"))
-risk_df <- bind_rows(map(ve_results, "risk"))
-ve_df   <- bind_rows(map(ve_results, "ve"))
-
-saveRDS(inc_df,here::here("clean data","inc_results.RDS"))
-saveRDS(risk_df,here::here("clean data","risk_results.RDS"))
-saveRDS(ve_df,here::here("clean data","ve_results.RDS"))
 
 ################################################################################
 # Define dataset names and file paths ----

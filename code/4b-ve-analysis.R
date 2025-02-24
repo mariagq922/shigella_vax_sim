@@ -1,12 +1,13 @@
 
 # Set up the parallel plan (e.g., using multicore processing)
-plan(multisession, workers = parallel::detectCores() - 1)
+# plan(multisession, workers = parallel::detectCores() - 1)
+plan(sequential)
 
 # Function to calculate person-time and first episode per child ----
 
 calculate_person_time <- function(data, truth, endpoint) {
-  future_map(
-    .x = split(data, list(data$sim, data$country_id)),  # Split data by simulation and country for parallelization
+  map(
+    .x = split(data, list(data$sim, data$country_id)),  # Process sequentially
     .f = ~ .x |>
       group_by(sim, country_id, child) |>
       summarise(
@@ -19,8 +20,8 @@ calculate_person_time <- function(data, truth, endpoint) {
         .groups = "drop"
       ) |>
       mutate(endpoint = endpoint) 
-  ) |>
-    bind_rows()  # Combine the results from all parallel tasks
+  ) |> 
+    list_rbind()
 }
 
 # Function to process incidence and VE ----
@@ -29,35 +30,37 @@ f.proc.ve <- function(df) {
   
   # Calculate person-time and incidence for each simulation ----
   # person_time_data <- calculate_person_time(df, "shigella_diarrhea", "endpt1")
-  person_time_data <- future_map(endpoints, function(endpoint) {
+  person_time_data <- map(endpoints, function(endpoint) {
     calculate_person_time(df, "shigella_diarrhea", endpoint)
   }) |> 
     list_rbind()
   
-  sevscore_person_time_data  <- future_map(sevscore_endpoints, function(endpoint) {
+  sevscore_person_time_data <- map(sevscore_endpoints, function(endpoint) {
     calculate_person_time(df, "sev.score.shigella_diarrhea", endpoint)
-  }) %>% 
+  }) |> 
     list_rbind()
   
-  sevgems_person_time_data  <- future_map(sevgems_endpoints, function(endpoint) {
+  sevgems_person_time_data <- map(sevgems_endpoints, function(endpoint) {
     calculate_person_time(df, "sev.gems.shigella_diarrhea", endpoint)
-  }) %>% 
+  }) |> 
     list_rbind()
   
   # Calculate incidence by country ----
-  incidence_by_country_sim <- person_time_data |>
-    add_row(sevscore_person_time_data) |>
-    add_row(sevgems_person_time_data) |>
-    left_join(df |>
-                select(sim,country_id,child,vax) |>
-                distinct(), by = c("sim","country_id","child")) |>
+  incidence_by_country_sim <- bind_rows(
+    person_time_data,
+    sevscore_person_time_data,
+    sevgems_person_time_data
+  ) |>
+    left_join(df |> 
+                select(sim, country_id, child, vax) |> 
+                distinct(), by = c("sim", "country_id", "child")) |>
     group_by(sim, country_id, vax, endpoint) |>
     summarise(
       risk_true = mean(true_event),
       risk_obs = mean(obs_event),
       incidence_true = sum(true_event) / sum(person_time_true),
       incidence_obs = sum(obs_event) / sum(person_time_obs),
-      incidence_bias = incidence_obs-incidence_true,
+      incidence_bias = incidence_obs - incidence_true,
       .groups = "drop"
     )
   
