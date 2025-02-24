@@ -16,8 +16,8 @@ shigella_ct2 <- params[["shigella_ct"]]
 sourceCpp(here::here("code","2-functions.cpp"))
 
 # set number of children and simulations
-n_simulations <- 100  # Define the number of simulations
-n_children <- 1000
+n_simulations <- 300  # Define the number of simulations
+n_children <- 4000
 
 # Run one simulation ----
 one_sim_cpp <- simulate_trial(n_children, n_months, countries,
@@ -40,8 +40,8 @@ ve_params_list <- list(
 )
 
 # Set number of children and simulations
-n_simulations <- 100
-n_children <- 1000
+n_simulations <- 300
+n_children <- 4000
 
 # Load Rcpp functions
 sourceCpp(here::here("code", "2-functions.cpp"))
