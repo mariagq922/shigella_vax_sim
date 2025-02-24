@@ -2,14 +2,46 @@
 pacman::p_load(dplyr,
                tidyr,
                ggplot2,
-               scales)
+               scales,
+               purrr,
+               openxlsx)
 
 # data ----
 ss.df <- readRDS(here::here("clean data","sens_spec_results.RDS"))
-inc_df <- readRDS(here::here("sim data","inc_results.RDS"))
-risk_df <- readRDS(here::here("sim data","risk_results.RDS"))
-ve_df <- readRDS(here::here("clean data","ve_results.RDS"))
+inc_df <- readRDS(here::here("clean data","inc_results2.RDS"))
+risk_df <- readRDS(here::here("clean data","risk_results2.RDS"))
+ve_df <- readRDS(here::here("clean data","ve_results2.RDS"))
 
+# main data ----
+main_results <- readRDS(here::here("clean data","scenario ve results","Main.RDS"))
+inc_main  <- main_results$incidence
+risk_main <- main_results$risk
+ve_main   <- main_results$ve
+
+# function: VE figure ----
+f.ve.plot <- function(my.scenario) {
+  ggplot(ve_df |>
+           filter(scenario == my.scenario) |>
+           filter(measure %in% c("True VE","Observed VE")) |>
+           mutate(lower = ifelse(lower < 0,0,lower)), 
+         aes(x = country_id, y = mean, color = country_id, shape = measure)) +
+    geom_point(position = position_dodge(width = 0.5), size = 2) +  
+    geom_errorbar(aes(ymin = lower, ymax = upper), 
+                  position = position_dodge(width = 0.5), width = 0.2) + 
+    facet_grid(severity ~ endpoint, switch = "y") +  
+    labs(x = "Country", y = "Vaccine Efficacy (VE)", 
+         shape = NULL, color = "Country") +
+    scale_y_continuous(labels = percent_format(scale = 100),limits = c(0,1),
+                       breaks = c(0,0.2,0.4,0.6,0.8,1)) + 
+    scale_color_brewer(palette = "Dark2") +  
+    theme_minimal() + 
+    theme(legend.position = "right",
+          axis.text.x = element_text(angle = 45, hjust = 1),
+          strip.placement = "outside") 
+}
+################################################################################
+########### Figures for main scenario ##########################################
+################################################################################
 # Figure: Sensitivity and specificity ----
 ggplot(ss.df |>
          filter(scenario == "Main"),
@@ -31,14 +63,14 @@ ggsave(here::here("figures","sens_spec.jpg"),width = 10, height = 6)
 
 # Figure: All diarrhea incidence ----
 
-ggplot(inc_df |> 
-         filter(scenario == "Main") |>
+ggplot(inc_main |>
          filter(severity == "All diarrhea",
                         measure %in% c("True","Observed")), 
        aes(x = country_id, y = mean, color = country_id, shape = measure)) +
   geom_point(position = position_dodge(width = 0.5), size = 2) +  
   geom_errorbar(aes(ymin = lower, ymax = upper), 
                 position = position_dodge(width = 0.5), width = 0.2) + 
+  scale_y_continuous(breaks = seq(0,100,by=20))+
   facet_grid(vax ~ endpoint, switch = "y") +  
   labs(x = "Country", y = "Incidence per 100 child-years", 
        shape = NULL, color = "Country") +
@@ -52,8 +84,7 @@ ggsave(here::here("figures","inc_all_diarrhea.jpg"),width = 8, height = 5)
 
 # Figure: Severe diarrhea (MAL-ED Score >=6) incidence ----
 
-ggplot(inc_df |> 
-         filter(scenario == "Main") |>
+ggplot(inc_main |>
          filter(severity == "MAL-ED Score >=6",
                         measure %in% c("True","Observed")), 
        aes(x = country_id, y = mean, color = country_id, shape = measure)) +
@@ -73,8 +104,7 @@ ggsave(here::here("figures","inc_sev_score_diarrhea.jpg"),width = 8, height = 5)
 
 # Figure: Severe diarrhea (GEMS MSD) incidence ----
 
-ggplot(inc_df |> 
-         filter(scenario == "Main") |>
+ggplot(inc_main |>
          filter(severity == "GEMS MSD",
                         measure %in% c("True","Observed")), 
        aes(x = country_id, y = mean, color = country_id, shape = measure)) +
@@ -93,9 +123,7 @@ ggplot(inc_df |>
 ggsave(here::here("figures","inc_sev_gems_diarrhea.jpg"),width = 8, height = 5)
 
 # Figure: VE ----
-
-ggplot(ve_df |>
-         filter(scenario == "Main") |>
+ggplot(ve_main |>
          filter(measure %in% c("True VE","Observed VE")) |>
          mutate(lower = ifelse(lower < 0,0,lower)), 
        aes(x = country_id, y = mean, color = country_id, shape = measure)) +
@@ -113,11 +141,11 @@ ggplot(ve_df |>
         axis.text.x = element_text(angle = 45, hjust = 1),
         strip.placement = "outside") 
 
-ggsave(here::here("figures","ve_obs_true.jpg"),width = 8, height = 8)
+ggsave(here::here("figures","ve_obs_true_main.jpg"),width = 8, height = 8)
 
 
 # Figure VE bias ----
-ggplot(ve_df |> 
+ggplot(ve_main |>
          filter(measure == "VE Bias"), 
        aes(x = country_id, y = mean, color = country_id, shape = severity)) +
   geom_hline(yintercept = 0, linetype = "dashed", color = "grey", size = 0.8) +
@@ -140,3 +168,241 @@ ggplot(ve_df |>
 ggsave(here::here("figures","ve_bias.jpg"),width = 10, height = 5)
 
 
+
+################################################################################
+########### Summarize across scenarios #########################################
+################################################################################
+
+# format scenarios across datasets ----
+dfs <- list(ss.df, inc_df, risk_df, ve_df)
+
+dfs <- map(dfs, ~ .x %>% 
+             mutate(scenario = factor(scenario,
+                                      levels = c("Main", 
+                                                 "VE.inf0.0", "VE.inf0.2", 
+                                                 "VE.dis0.3", "VE.dis0.5", 
+                                                 "VE.sev0.0", "VE.sev0.3", 
+                                                 "VE.ct0.0", "VE.ct0.2"),
+                                      labels = c("Main",
+                                                 "VEinf = 0%","VEinf = 20%",
+                                                 "VEdis = 30%","VEdis = 50%",
+                                                 "0% reduction\nin severity",
+                                                 "30% reduction\nin severity",
+                                                 "0% reduction\nin pathogen quantity",
+                                                 "20% reduction\nin pathogen quantity"))))
+
+# Unpack the list back into separate objects
+ss.df <- dfs[[1]]
+inc_df <- dfs[[2]]
+risk_df <- dfs[[3]]
+ve_df <- dfs[[4]]
+
+# Figures: VE for varying VE against infection and disease ----
+
+f.ve.plot("VEinf = 0%")
+ggsave(here::here("figures","ve across scenarios","ve_obs_true_veinf0.jpg"),width = 8, height = 8)
+
+f.ve.plot("VEinf = 20%")
+ggsave(here::here("figures","ve across scenarios","ve_obs_true_veinf20.jpg"),width = 8, height = 8)
+
+f.ve.plot("VEdis = 30%")
+ggsave(here::here("figures","ve across scenarios","ve_obs_true_vedis30.jpg"),width = 8, height = 8)
+
+f.ve.plot("VEdis = 50%")
+ggsave(here::here("figures","ve across scenarios","ve_obs_true_vedis50.jpg"),width = 8, height = 8)
+
+f.ve.plot("0% reduction\nin severity")
+ggsave(here::here("figures","ve across scenarios","ve_obs_true_sev0.jpg"),width = 8, height = 8)
+
+f.ve.plot("30% reduction\nin severity")
+ggsave(here::here("figures","ve across scenarios","ve_obs_true_sev30.jpg"),width = 8, height = 8)
+
+f.ve.plot("0% reduction\nin pathogen quantity")
+ggsave(here::here("figures","ve across scenarios","ve_obs_true_ct0.jpg"),width = 8, height = 8)
+
+f.ve.plot("20% reduction\nin pathogen quantity")
+ggsave(here::here("figures","ve across scenarios","ve_obs_true_ct20.jpg"),width = 8, height = 8)
+
+# Tables: Sensitivity and specificity ----
+main.ss.tbl <- ss.df %>% 
+  filter(scenario == "Main") %>% 
+  mutate(val = paste0(sprintf("%.1f",100*mean),"% (",
+                        sprintf("%.1f",100*lower),", ",
+                      sprintf("%.1f",100*upper),")")) %>% 
+  select(severity,country_id,endpoint,measure,val) %>% 
+  distinct() %>% 
+  arrange(severity,country_id,endpoint,measure) %>% 
+  pivot_wider(names_from = c("endpoint","measure"),values_from = "val")
+
+ss.tbl <- ss.df %>% 
+  group_by(severity,scenario,endpoint,measure) %>% 
+  mutate(range = paste0(sprintf("%.1f",100*min(mean))," - ",
+                        sprintf("%.1f",100*max(mean)))) %>% 
+  select(severity,scenario,endpoint,measure,range) %>% 
+  distinct() %>% 
+  arrange(severity,endpoint,measure) %>% 
+  pivot_wider(names_from = c("endpoint","measure"),values_from = "range")
+
+ss.tbl2 <- ss.df %>% 
+  group_by(severity,endpoint,measure) %>% 
+  mutate(range = paste0(sprintf("%.1f",100*min(mean))," - ",
+                        sprintf("%.1f",100*max(mean)))) %>% 
+  select(severity,endpoint,measure,range) %>% 
+  distinct() %>% 
+  arrange(severity,endpoint,measure) %>% 
+  pivot_wider(names_from = c("endpoint","measure"),values_from = "range")
+
+# Figures: Sensitivity and specificity ----
+ggplot(data = ss.df %>% filter(severity == "All diarrhea"),
+       aes(x = scenario, y = mean, color = country_id))+
+  geom_point(position = position_dodge(width = 0), size = 2) +  
+  geom_errorbar(aes(ymin = lower, ymax = upper), 
+                position = position_dodge(width = 0), width = 0.2) + 
+  facet_grid(measure ~ endpoint, scales = "free") +  
+  scale_y_continuous(labels = scales::percent_format(scale = 100)) + 
+  labs(x = "Vaccine scenario", y = "Bias in observed VE",
+       color = "Country") +
+  scale_color_brewer(palette = "Dark2") +  
+  theme_bw() + 
+  theme(legend.position = "bottom",
+        axis.text.x = element_text(angle = 90, vjust = 0.5, hjust = 1))
+ggsave(here::here("figures","all_diar_sens_spec_scenarios.jpg"),width = 11,height = 8)
+
+ggplot(data = ss.df %>% filter(severity == "MAL-ED Score >=6"),
+       aes(x = scenario, y = mean, color = country_id))+
+  geom_point(position = position_dodge(width = 0), size = 2) +  
+  geom_errorbar(aes(ymin = lower, ymax = upper), 
+                position = position_dodge(width = 0), width = 0.2) + 
+  facet_grid(measure ~ endpoint, scales = "free") +  
+  scale_y_continuous(labels = scales::percent_format(scale = 100)) + 
+  labs(x = "Vaccine scenario", y = "Bias in observed VE",
+       color = "Country") +
+  scale_color_brewer(palette = "Dark2") +  
+  theme_bw() + 
+  theme(legend.position = "bottom",
+        axis.text.x = element_text(angle = 90, vjust = 0.5, hjust = 1))
+ggsave(here::here("figures","score_msd_sens_spec_scenarios.jpg"),width = 11,height = 8)
+
+ggplot(data = ss.df %>% filter(severity == "GEMS MSD"),
+       aes(x = scenario, y = mean, color = country_id))+
+  geom_point(position = position_dodge(width = 0), size = 2) +  
+  geom_errorbar(aes(ymin = lower, ymax = upper), 
+                position = position_dodge(width = 0), width = 0.2) + 
+  facet_grid(measure ~ endpoint, scales = "free") +  
+  scale_y_continuous(labels = scales::percent_format(scale = 100)) + 
+  labs(x = "Vaccine scenario", y = "Bias in observed VE",
+       color = "Country") +
+  scale_color_brewer(palette = "Dark2") +  
+  theme_bw() + 
+  theme(legend.position = "bottom",
+        axis.text.x = element_text(angle = 90, vjust = 0.5, hjust = 1))
+ggsave(here::here("figures","gems_msd_sens_spec_scenarios.jpg"),width = 11,height = 8)
+
+# Tables: VE ----
+main.ve.tbl <- ve_df %>% 
+  filter(scenario == "Main") %>% 
+  filter(measure != "VE Bias") %>% 
+  mutate(measure = factor(measure,levels = c("True VE","Observed VE"))) %>% 
+  mutate(val = paste0(sprintf("%.1f",100*mean),"% (",
+                      sprintf("%.1f",100*lower),", ",
+                      sprintf("%.1f",100*upper),")")) %>% 
+  select(severity,country_id,endpoint,measure,val) %>% 
+  distinct() %>% 
+  arrange(severity,country_id,endpoint,measure) %>% 
+  pivot_wider(names_from = c("endpoint","measure"),values_from = "val")
+
+ve.tbl <- ve_df %>% 
+  filter(measure != "VE Bias") %>% 
+  mutate(measure = factor(measure,levels = c("True VE","Observed VE"))) %>% 
+  group_by(severity,scenario,endpoint,measure) %>% 
+  mutate(range = paste0(sprintf("%.1f",100*min(mean))," - ",
+                        sprintf("%.1f",100*max(mean)))) %>% 
+  select(severity,scenario,endpoint,measure,range) %>% 
+  distinct() %>% 
+  arrange(severity,endpoint,measure) %>% 
+  pivot_wider(names_from = c("endpoint","measure"),values_from = "range")
+
+ve.tbl2 <- ve_df %>% 
+  filter(measure != "VE Bias") %>% 
+  mutate(measure = factor(measure,levels = c("True VE","Observed VE"))) %>% 
+  group_by(severity,endpoint,measure) %>% 
+  mutate(range = paste0(sprintf("%.1f",100*min(mean))," - ",
+                        sprintf("%.1f",100*max(mean)))) %>% 
+  select(severity,endpoint,measure,range) %>% 
+  distinct() %>% 
+  arrange(severity,endpoint,measure) %>% 
+  pivot_wider(names_from = c("endpoint","measure"),values_from = "range")
+
+# Tables: VE bias ----
+main.ve.bias.tbl <- ve_df %>% 
+  filter(scenario == "Main") %>% 
+  filter(measure == "VE Bias") %>% 
+  mutate(val = paste0(sprintf("%.1f",100*mean),"% (",
+                      sprintf("%.1f",100*lower),", ",
+                      sprintf("%.1f",100*upper),")")) %>% 
+  select(severity,country_id,endpoint,val) %>% 
+  distinct() %>% 
+  arrange(severity,country_id,endpoint) %>% 
+  pivot_wider(names_from = "endpoint",values_from = "val")
+
+ve.bias.tbl <- ve_df %>% 
+  filter(measure == "VE Bias") %>% 
+  group_by(severity,scenario,endpoint) %>% 
+  mutate(range = paste0(sprintf("%.1f",100*min(mean))," - ",
+                        sprintf("%.1f",100*max(mean)))) %>% 
+  select(severity,scenario,endpoint,range) %>% 
+  distinct() %>% 
+  arrange(severity,endpoint) %>% 
+  pivot_wider(names_from = "endpoint",values_from = "range")
+
+ve.bias.tbl2 <- ve_df %>% 
+  filter(measure == "VE Bias") %>% 
+  group_by(severity,endpoint,) %>% 
+  mutate(range = paste0(sprintf("%.1f",100*min(mean))," - ",
+                        sprintf("%.1f",100*max(mean)))) %>% 
+  select(severity,endpoint,range) %>% 
+  distinct() %>% 
+  arrange(severity,endpoint) %>% 
+  pivot_wider(names_from = "endpoint",values_from = "range")
+
+# Figure: summarize ve bias ----
+ggplot(data = ve_df %>% filter(measure == "VE Bias"),
+       aes(x = scenario, y = mean, color = country_id))+
+  geom_hline(yintercept = 0, linetype = "dashed", color = "grey", size = 0.8) +
+  geom_point(position = position_dodge(width = 0.5), size = 2) +  
+  geom_errorbar(aes(ymin = lower, ymax = upper), 
+                position = position_dodge(width = 0.5), width = 0.2) + 
+  facet_grid(severity ~ endpoint) +  
+  scale_y_continuous(labels = scales::percent_format(scale = 100),
+                     breaks = seq(-0.6,0.6,by=0.2)) + 
+  labs(x = "Vaccine scenario", y = "Bias in observed VE",
+       color = "Country") +
+  scale_color_brewer(palette = "Dark2") +  
+  theme_bw() + 
+  theme(legend.position = "bottom",
+        axis.text.x = element_text(angle = 90, vjust = 0.5, hjust = 1))
+ggsave(here::here("figures","ve_bias_scenarios.jpg"),width = 11,height = 8)
+
+# save all tables ----
+wb <- createWorkbook()
+addWorksheet(wb, "Main sens spec")
+writeData(wb, "Main sens spec", main.ss.tbl)
+addWorksheet(wb, "Sens spec")
+writeData(wb, "Sens spec", ss.tbl)
+addWorksheet(wb, "Sens spec sum.")
+writeData(wb, "Sens spec sum.", ss.tbl2)
+addWorksheet(wb, "Main VE")
+writeData(wb, "Main VE", main.ve.tbl)
+addWorksheet(wb, "VE")
+writeData(wb, "VE", ve.tbl)
+addWorksheet(wb, "VE sum.")
+writeData(wb, "VE sum.", ve.tbl2)
+addWorksheet(wb, "Main VE bias")
+writeData(wb, "Main VE bias", main.ve.bias.tbl)
+addWorksheet(wb, "VE bias")
+writeData(wb, "VE bias", ve.bias.tbl)
+addWorksheet(wb, "VE bias sum.")
+writeData(wb, "VE bias sum.", ve.bias.tbl2)
+
+saveWorkbook(wb, here::here("tables","vax_sim_tables.xlsx"), 
+             overwrite = TRUE)
