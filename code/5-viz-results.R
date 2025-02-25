@@ -11,6 +11,7 @@ ss.df <- readRDS(here::here("clean data","sens_spec_results.RDS"))
 inc_df <- readRDS(here::here("clean data","inc_results2.RDS"))
 risk_df <- readRDS(here::here("clean data","risk_results2.RDS"))
 ve_df <- readRDS(here::here("clean data","ve_results2.RDS"))
+sample.df <- readRDS(here::here("clean data","sample_sizes.RDS"))
 
 # main data ----
 main_results <- readRDS(here::here("clean data","scenario ve results","Main.RDS"))
@@ -57,7 +58,7 @@ ggplot(ss.df |>
   theme_minimal() + 
   theme(legend.position = "right",
         axis.text.x = element_text(angle = 45, hjust = 1),
-        strip.placement = "outside") 
+        strip.placement = "outside")
 
 ggsave(here::here("figures","sens_spec.jpg"),width = 10, height = 6)
 
@@ -144,18 +145,19 @@ ggplot(ve_main |>
 ggsave(here::here("figures","ve_obs_true_main.jpg"),width = 8, height = 8)
 
 
-# Figure VE bias ----
+# Figure: VE bias ----
 ggplot(ve_main |>
          filter(measure == "VE Bias"), 
        aes(x = country_id, y = mean, color = country_id, shape = severity)) +
   geom_hline(yintercept = 0, linetype = "dashed", color = "grey", size = 0.8) +
-  geom_point(position = position_dodge(width = 0.5), size = 2) +  
+  geom_point(position = position_dodge(width = 0.5), size = 1.5) +  
   geom_errorbar(aes(ymin = lower, ymax = upper), 
-                position = position_dodge(width = 0.5), width = 0.2) + 
+                position = position_dodge(width = 0.5), width = 0.2,
+                linewidth = 0.35) + 
   facet_grid(. ~ endpoint) +  
   scale_y_continuous(labels = scales::percent_format(scale = 100), 
-                     limits = c(-1, 1),
-                     breaks = c(-0.8, -0.6, -0.4, -0.2, 0, 0.2, 0.4, 0.6, 0.8)) + 
+                     # limits = c(-1, 1),
+                     breaks = seq(-0.5,0.5,by = 0.1)) + 
   labs(x = "Country", y = "Bias in observed VE",
        shape = NULL) +
   scale_color_brewer(palette = "Dark2") +  
@@ -165,10 +167,26 @@ ggplot(ve_main |>
         strip.placement = "outside") +
   guides(color = "none") # Hide the legend for color
 
-ggsave(here::here("figures","ve_bias.jpg"),width = 10, height = 5)
+ggsave(here::here("figures","ve_bias.jpg"),width = 9, height = 4)
 
 
 
+# Figure: sample size ----
+ggplot(sample.df %>% 
+         filter(scenario == "Main"), aes(x = country_id, y = ntotal, fill = country_id)) +
+  geom_bar(stat = "identity", position = position_dodge(width = 0.8)) +  # Side-by-side bars
+  geom_text(aes(label = ntotal), 
+            position = position_dodge(width = 0.8), 
+            vjust = -0.3, size = 2.5) +  # Text at the top of bars
+  scale_y_continuous(breaks = seq(0,15000,by = 2000))+
+  facet_grid(severity ~ endpoint) +  # Facet by severity
+  scale_fill_brewer(palette = "Dark2") +  
+  labs(x = "Country", y = "Total Trial Size", fill = "Country") +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1),
+        legend.position = "none")  # Rotate x-axis labels
+
+ggsave(here::here("figures","main_sample_size.jpg"),width = 6,height = 7)
 ################################################################################
 ########### Summarize across scenarios #########################################
 ################################################################################
@@ -223,10 +241,33 @@ ggsave(here::here("figures","ve across scenarios","ve_obs_true_ct0.jpg"),width =
 f.ve.plot("20% reduction\nin pathogen quantity")
 ggsave(here::here("figures","ve across scenarios","ve_obs_true_ct20.jpg"),width = 8, height = 8)
 
+# Tables: Main incidence and risk ----
+inc.tbl <- inc_df %>% 
+  filter(scenario == "Main" &
+           measure == "True") %>% 
+  mutate(val = paste0(sprintf("%.1f",mean),"\n(",
+                      sprintf("%.1f",lower),", ",
+                      sprintf("%.1f",upper),")")) %>% 
+  select(severity,country_id,endpoint,vax,val) %>% 
+  distinct() %>% 
+  arrange(severity,country_id,endpoint,vax) %>% 
+  pivot_wider(names_from = c("endpoint","vax"),values_from = "val")
+
+risk.tbl <- risk_df %>% 
+  filter(scenario == "Main" &
+           measure == "True") %>% 
+  mutate(val = paste0(sprintf("%.1f",100*mean),"%\n(",
+                      sprintf("%.1f",100*lower),", ",
+                      sprintf("%.1f",100*upper),")")) %>% 
+  select(severity,country_id,endpoint,vax,val) %>% 
+  distinct() %>% 
+  arrange(severity,country_id,endpoint,vax) %>% 
+  pivot_wider(names_from = c("endpoint","vax"),values_from = "val")
+
 # Tables: Sensitivity and specificity ----
 main.ss.tbl <- ss.df %>% 
   filter(scenario == "Main") %>% 
-  mutate(val = paste0(sprintf("%.1f",100*mean),"% (",
+  mutate(val = paste0(sprintf("%.1f",100*mean),"%\n(",
                         sprintf("%.1f",100*lower),", ",
                       sprintf("%.1f",100*upper),")")) %>% 
   select(severity,country_id,endpoint,measure,val) %>% 
@@ -303,7 +344,7 @@ main.ve.tbl <- ve_df %>%
   filter(scenario == "Main") %>% 
   filter(measure != "VE Bias") %>% 
   mutate(measure = factor(measure,levels = c("True VE","Observed VE"))) %>% 
-  mutate(val = paste0(sprintf("%.1f",100*mean),"% (",
+  mutate(val = paste0(sprintf("%.1f",100*mean),"%\n(",
                       sprintf("%.1f",100*lower),", ",
                       sprintf("%.1f",100*upper),")")) %>% 
   select(severity,country_id,endpoint,measure,val) %>% 
@@ -337,7 +378,7 @@ ve.tbl2 <- ve_df %>%
 main.ve.bias.tbl <- ve_df %>% 
   filter(scenario == "Main") %>% 
   filter(measure == "VE Bias") %>% 
-  mutate(val = paste0(sprintf("%.1f",100*mean),"% (",
+  mutate(val = paste0(sprintf("%.1f",100*mean),"%\n(",
                       sprintf("%.1f",100*lower),", ",
                       sprintf("%.1f",100*upper),")")) %>% 
   select(severity,country_id,endpoint,val) %>% 
@@ -385,6 +426,10 @@ ggsave(here::here("figures","ve_bias_scenarios.jpg"),width = 11,height = 8)
 
 # save all tables ----
 wb <- createWorkbook()
+addWorksheet(wb, "Main true inc")
+writeData(wb, "Main true inc", inc.tbl)
+addWorksheet(wb, "Main true risk")
+writeData(wb, "Main true risk", risk.tbl)
 addWorksheet(wb, "Main sens spec")
 writeData(wb, "Main sens spec", main.ss.tbl)
 addWorksheet(wb, "Sens spec")
