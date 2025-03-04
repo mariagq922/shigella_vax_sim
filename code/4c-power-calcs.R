@@ -1,7 +1,11 @@
 ## 2 arm trial power calculation, simulation
 
 # Load necessary libraries
-library(dplyr)
+library(dplyr,tidyr)
+
+################################################################################
+######## feeding in specific risks ######################################################
+################################################################################
 
 # Set parameters
 nsim <- 1000   # Number of simulations
@@ -58,8 +62,10 @@ cat("\nMinimum n1 needed to reach", target_power * 100, "% power:", n1_start, "\
 cat("Total sample size needed:", n1_start * 2, "\n")
 
 ################################################################################
+######## looping thorugh risk data, using R function ######################################################
+################################################################################
 
-obs.risk <- readRDS(here::here("clean data","risk_results.RDS")) %>% 
+obs.risk <- readRDS(here::here("clean data","risk_results3.RDS")) %>% 
   filter(measure == "Observed")
 
 # Function to perform a single simulation for a given sample size
@@ -126,8 +132,10 @@ sample_size_results <- obs.risk %>%
 print(sample_size_results)
 
 ################################################################################
+######## looping through data, using C++ function ######################################################
+################################################################################
 
-obs.risk <- readRDS(here::here("clean data","risk_results.RDS")) %>% 
+obs.risk <- readRDS(here::here("clean data","risk_results3.RDS")) %>% 
   filter(measure == "Observed")
 
 library(Rcpp)
@@ -144,7 +152,7 @@ sample_size_results <- obs.risk %>%
   ) %>%
   rowwise() %>%
   mutate(sample_size = list(find_sample_size_cpp(p1, p2))) %>%
-  unnest(sample_size)  %>% # Expand results
+  tidyr::unnest(sample_size)  %>% # Expand results
   filter(power >= 0.8)
 
-saveRDS(sample_size_results,here::here("clean data","sample_sizes.RDS"))
+saveRDS(sample_size_results,here::here("clean data","sample_sizes3.RDS"))
