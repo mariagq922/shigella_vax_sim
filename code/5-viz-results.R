@@ -343,29 +343,36 @@ ggsave(here::here("figures","gems_msd_sens_spec_scenarios.jpg"),width = 11,heigh
 # Tables: VE ----
 main.ve.tbl <- ve_df %>% 
   filter(scenario == "Main") %>% 
-  filter(measure %in% c("True VE","Observed VE")) %>% 
+  filter(measure == "Observed VE" | 
+           (measure == "True VE" & endpoint == "Endpoint 1:\nAny Shigella")) %>% 
   mutate(measure = factor(measure,levels = c("True VE","Observed VE"))) %>% 
-  mutate(val = paste0(sprintf("%.1f",100*mean),"%\n(",
-                      sprintf("%.1f",100*lower),", ",
-                      sprintf("%.1f",100*upper),")")) %>% 
+  mutate(val = ifelse(measure == "True VE",
+                      paste0(sprintf("%.1f",100*mean),"%"),
+                      paste0(sprintf("%.1f",100*mean),"%\n(",
+                             sprintf("%.1f",100*lower),", ",
+                             sprintf("%.1f",100*upper),")"))) %>% 
   select(severity,country_id,endpoint,measure,val) %>% 
   distinct() %>% 
   arrange(severity,country_id,endpoint,measure) %>% 
   pivot_wider(names_from = c("endpoint","measure"),values_from = "val")
 
 ve.tbl <- ve_df %>% 
-  filter(measure %in% c("True VE","Observed VE")) %>% 
+  filter(measure == "Observed VE" | 
+           (measure == "True VE" & endpoint == "Endpoint 1:\nAny Shigella")) %>% 
   mutate(measure = factor(measure,levels = c("True VE","Observed VE"))) %>% 
   group_by(severity,scenario,endpoint,measure) %>% 
-  mutate(range = paste0(sprintf("%.1f",100*min(mean))," - ",
-                        sprintf("%.1f",100*max(mean)))) %>% 
+  mutate(range = ifelse(measure == "True VE",
+                        sprintf("%.1f",100*min(mean)),
+                        paste0(sprintf("%.1f",100*min(mean))," - ",
+                               sprintf("%.1f",100*max(mean))))) %>% 
   select(severity,scenario,endpoint,measure,range) %>% 
   distinct() %>% 
   arrange(severity,endpoint,measure) %>% 
   pivot_wider(names_from = c("endpoint","measure"),values_from = "range")
 
 ve.tbl2 <- ve_df %>% 
-  filter(measure %in% c("True VE","Observed VE")) %>% 
+  filter(measure == "Observed VE" | 
+           (measure == "True VE" & endpoint == "Endpoint 1:\nAny Shigella")) %>% 
   mutate(measure = factor(measure,levels = c("True VE","Observed VE"))) %>% 
   group_by(severity,endpoint,measure) %>% 
   mutate(range = paste0(sprintf("%.1f",100*min(mean))," - ",
@@ -414,7 +421,7 @@ sample.tbl <- sample.df %>%
                         max(ntotal))) %>% 
   select(severity,scenario,endpoint,range) %>% 
   distinct() %>% 
-  arrange(severity,endpoint) %>% 
+  arrange(severity,endpoint,scenario) %>% 
   pivot_wider(names_from = "endpoint",values_from = "range")
 
 # Figure: summarize ve bias ----
