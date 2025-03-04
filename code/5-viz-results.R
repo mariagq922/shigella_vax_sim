@@ -192,7 +192,7 @@ ggsave(here::here("figures","main_sample_size.jpg"),width = 6,height = 7)
 ################################################################################
 
 # format scenarios across datasets ----
-dfs <- list(ss.df, inc_df, risk_df, ve_df)
+dfs <- list(ss.df, inc_df, risk_df, ve_df, sample.df)
 
 dfs <- map(dfs, ~ .x %>% 
              mutate(scenario = factor(scenario,
@@ -214,6 +214,7 @@ ss.df <- dfs[[1]]
 inc_df <- dfs[[2]]
 risk_df <- dfs[[3]]
 ve_df <- dfs[[4]]
+sample.df <- dfs[[5]]
 
 # Figures: VE for varying VE against infection and disease ----
 
@@ -342,7 +343,7 @@ ggsave(here::here("figures","gems_msd_sens_spec_scenarios.jpg"),width = 11,heigh
 # Tables: VE ----
 main.ve.tbl <- ve_df %>% 
   filter(scenario == "Main") %>% 
-  filter(measure != "VE Bias") %>% 
+  filter(measure %in% c("True VE","Observed VE")) %>% 
   mutate(measure = factor(measure,levels = c("True VE","Observed VE"))) %>% 
   mutate(val = paste0(sprintf("%.1f",100*mean),"%\n(",
                       sprintf("%.1f",100*lower),", ",
@@ -353,7 +354,7 @@ main.ve.tbl <- ve_df %>%
   pivot_wider(names_from = c("endpoint","measure"),values_from = "val")
 
 ve.tbl <- ve_df %>% 
-  filter(measure != "VE Bias") %>% 
+  filter(measure %in% c("True VE","Observed VE")) %>% 
   mutate(measure = factor(measure,levels = c("True VE","Observed VE"))) %>% 
   group_by(severity,scenario,endpoint,measure) %>% 
   mutate(range = paste0(sprintf("%.1f",100*min(mean))," - ",
@@ -364,7 +365,7 @@ ve.tbl <- ve_df %>%
   pivot_wider(names_from = c("endpoint","measure"),values_from = "range")
 
 ve.tbl2 <- ve_df %>% 
-  filter(measure != "VE Bias") %>% 
+  filter(measure %in% c("True VE","Observed VE")) %>% 
   mutate(measure = factor(measure,levels = c("True VE","Observed VE"))) %>% 
   group_by(severity,endpoint,measure) %>% 
   mutate(range = paste0(sprintf("%.1f",100*min(mean))," - ",
