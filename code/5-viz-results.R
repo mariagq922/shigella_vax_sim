@@ -8,13 +8,13 @@ pacman::p_load(dplyr,
 
 # data ----
 ss.df <- readRDS(here::here("clean data","sens_spec_results.RDS"))
-inc_df <- readRDS(here::here("clean data","inc_results2.RDS"))
-risk_df <- readRDS(here::here("clean data","risk_results2.RDS"))
-ve_df <- readRDS(here::here("clean data","ve_results2.RDS"))
-sample.df <- readRDS(here::here("clean data","sample_sizes.RDS"))
+inc_df <- readRDS(here::here("clean data","inc_results3.RDS"))
+risk_df <- readRDS(here::here("clean data","risk_results3.RDS"))
+ve_df <- readRDS(here::here("clean data","ve_results3.RDS"))
+sample.df <- readRDS(here::here("clean data","sample_sizes3.RDS"))
 
 # main data ----
-main_results <- readRDS(here::here("clean data","scenario ve results","Main.RDS"))
+main_results <- readRDS(here::here("clean data","scenario ve results","Main_v2.RDS"))
 inc_main  <- main_results$incidence
 risk_main <- main_results$risk
 ve_main   <- main_results$ve
@@ -406,6 +406,16 @@ ve.bias.tbl2 <- ve_df %>%
   arrange(severity,endpoint) %>% 
   pivot_wider(names_from = "endpoint",values_from = "range")
 
+# Table: sample size ----
+sample.tbl <- sample.df %>% 
+  group_by(severity,scenario,endpoint) %>% 
+  mutate(range = paste0(min(ntotal)," - ",
+                        max(ntotal))) %>% 
+  select(severity,scenario,endpoint,range) %>% 
+  distinct() %>% 
+  arrange(severity,endpoint) %>% 
+  pivot_wider(names_from = "endpoint",values_from = "range")
+
 # Figure: summarize ve bias ----
 ggplot(data = ve_df %>% filter(measure == "VE Bias"),
        aes(x = scenario, y = mean, color = country_id))+
@@ -448,6 +458,8 @@ addWorksheet(wb, "VE bias")
 writeData(wb, "VE bias", ve.bias.tbl)
 addWorksheet(wb, "VE bias sum.")
 writeData(wb, "VE bias sum.", ve.bias.tbl2)
+addWorksheet(wb, "Sample size")
+writeData(wb, "Sample size", sample.tbl)
 
 saveWorkbook(wb, here::here("tables","vax_sim_tables.xlsx"), 
              overwrite = TRUE)
