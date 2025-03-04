@@ -105,7 +105,7 @@ DataFrame calculate_person_time_cpp(DataFrame data, std::string truth, std::stri
 
 # Function to process incidence and VE ----
 
-f.proc.ve <- function(df) {
+f.proc.ve <- function(df,super_true_ve) {
   
   # Calculate person-time and incidence for each simulation ----
   # person_time_data <- calculate_person_time(df, "shigella_diarrhea", "endpt1")
@@ -246,18 +246,28 @@ f.proc.ve <- function(df) {
       names_glue = "{.value}_{vax}"
     ) |>
     mutate(
-      ve_true = pmax(0, 1 - (incidence_true_1 / incidence_true_0)),
+      ve_sim_true = pmax(0, 1 - (incidence_true_1 / incidence_true_0)),
       ve_obs  = pmax(0, 1 - (incidence_obs_1  / incidence_obs_0)),
+      ve_sim_bias = ve_obs - ve_sim_true
+    ) |>
+    group_by(endpoint) |>
+    mutate(
+      ve_true = ifelse(grepl("sev",endpoint),mean(ve_sim_true),as.numeric(super_true_ve)),
       ve_bias = ve_obs - ve_true
     ) |>
+    ungroup() |>
     group_by(country_id, endpoint) |>
     summarise(
-      true_ve_mean = mean(ve_true),
-      true_ve_lower = quantile(ve_true, 0.025),
-      true_ve_upper = quantile(ve_true, 0.975),
+      true_ve = mean(ve_true),
+      true_ve_sim_mean = mean(ve_sim_true),
+      true_ve_sim_lower = quantile(ve_sim_true, 0.025),
+      true_ve_sim_upper = quantile(ve_sim_true, 0.975),
       obs_ve_mean = mean(ve_obs),
       obs_ve_lower = quantile(ve_obs, 0.025),
       obs_ve_upper = quantile(ve_obs, 0.975),
+      bias_ve_sim_mean = mean(ve_sim_bias),
+      bias_ve_sim_lower = quantile(ve_sim_bias, 0.025),
+      bias_ve_sim_upper = quantile(ve_sim_bias, 0.975),
       bias_ve_mean = mean(ve_bias),
       bias_ve_lower = quantile(ve_bias, 0.025),
       bias_ve_upper = quantile(ve_bias, 0.975),
@@ -275,29 +285,51 @@ f.proc.ve <- function(df) {
                                         "Endpoint 3:\nAny Shigella +\nno other pathogen")))
   
   true_ve_df <- ve_df |>
-    select(-starts_with("obs"),-starts_with("bias")) |>
-    mutate(measure = "True VE") |>
-    rename(mean = true_ve_mean,
-           lower = true_ve_lower,
-           upper = true_ve_upper)
+    select(country_id,endpoint,severity,
+           true_ve) |>
+    mutate(measure = "True VE",
+           mean = true_ve,
+           lower = true_ve,
+           upper = true_ve) |>
+    select(-true_ve)
+  
+  true_ve_sim_df <- ve_df |>
+    select(country_id,endpoint,severity,
+           starts_with("true_ve_sim_")) |>
+    mutate(measure = "True VE (sim)") |>
+    rename(mean = true_ve_sim_mean,
+           lower = true_ve_sim_lower,
+           upper = true_ve_sim_upper)
   
   obs_ve_df <- ve_df |>
-    select(-starts_with("true"),-starts_with("bias")) |>
+    select(country_id,endpoint,severity,
+           starts_with("obs_ve_")) |>
     mutate(measure = "Observed VE") |>
     rename(mean = obs_ve_mean,
            lower = obs_ve_lower,
            upper = obs_ve_upper)
   
   bias_ve_df <- ve_df |>
-    select(-starts_with("obs"),-starts_with("true")) |>
+    select(country_id,endpoint,severity,
+           bias_ve_mean,bias_ve_lower,bias_ve_upper) |>
     mutate(measure = "VE Bias") |>
     rename(mean = bias_ve_mean,
            lower = bias_ve_lower,
            upper = bias_ve_upper)
   
+  bias_ve_sim_df <- ve_df |>
+    select(country_id,endpoint,severity,
+           starts_with("bias_ve_sim_")) |>
+    mutate(measure = "VE Bias (sim)") |>
+    rename(mean = bias_ve_sim_mean,
+           lower = bias_ve_sim_lower,
+           upper = bias_ve_sim_upper)
+  
   ve_df <- true_ve_df |>
+    add_row(true_ve_sim_df) |>
     add_row(obs_ve_df) |> 
     add_row(bias_ve_df) |>
+    add_row(bias_ve_sim_df) |>
     mutate(country_id = factor(country_id,
                                levels = c("BG","IN","PE","PK"),
                                labels = c("Bangladesh","India","Peru","Pakistan")))

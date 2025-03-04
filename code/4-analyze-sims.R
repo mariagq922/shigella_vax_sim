@@ -4,7 +4,8 @@ pacman::p_load(dplyr,
                future,
                furrr,
                purrr,
-               scales)
+               scales,
+               stringr)
 
 options(future.globals.maxSize = 3 * 1024^3)  # 2 GiB
 
@@ -24,10 +25,12 @@ dataset_names <- c(
   "VE.sev0.0", "VE.sev0.3", "VE.ct0.0", "VE.ct0.2"
 )
 
+file_names <- c("ve_0.1_0.4_0.15_0.1", "ve_0_0.4_0.15_0.1", "ve_0.2_0.4_0.15_0.1",
+                "ve_0.1_0.3_0.15_0.1", "ve_0.1_0.5_0.15_0.1", "ve_0.1_0.4_0_0.1",
+                "ve_0.1_0.4_0.3_0.1", "ve_0.1_0.4_0.15_0", "ve_0.1_0.4_0.15_0.2")
+
 dataset_paths <- paste0("sim data/sim_results_", 
-                        c("ve_0.1_0.4_0.15_0.1", "ve_0_0.4_0.15_0.1", "ve_0.2_0.4_0.15_0.1",
-                          "ve_0.1_0.3_0.15_0.1", "ve_0.1_0.5_0.15_0.1", "ve_0.1_0.4_0_0.1",
-                          "ve_0.1_0.4_0.3_0.1", "ve_0.1_0.4_0.15_0", "ve_0.1_0.4_0.15_0.2"),
+                        file_names,
                         ".RDS")
 
 ### Step 1: Estimate Sensitivity & Specificity ----
@@ -65,16 +68,20 @@ ve_results <- list()
 for (i in seq_along(dataset_names)) {
   scenario <- dataset_names[i]
   dataset_path <- here::here(dataset_paths[i])
+  file_name <- file_names[i]
+  
+  # true VE against disease
+  super_true_ve <- sub("^[^_]*_[^_]*_([^_]*).*", "\\1", file_name)
   
   # Load dataset
   data <- readRDS(dataset_path)
   
   # Process VE-related estimates
-  ve_result <- f.proc.ve(data)
+  ve_result <- f.proc.ve(data,super_true_ve)
   ve_result <- map(ve_result, ~ mutate(.x, scenario = scenario))
   
   # Save individual VE results
-  saveRDS(ve_result, here::here("clean data", "scenario ve results", paste0(scenario, ".rds")))
+  saveRDS(ve_result, here::here("clean data", "scenario ve results", paste0(scenario, "_v2.rds")))
   
   # Store results in lists
   inc_results[[scenario]]  <- ve_result$incidence
@@ -91,6 +98,6 @@ inc_df  <- bind_rows(inc_results)
 risk_df <- bind_rows(risk_results)
 ve_df   <- bind_rows(ve_results)
 
-saveRDS(inc_df, here::here("clean data", "inc_results2.RDS"))
-saveRDS(risk_df, here::here("clean data", "risk_results2.RDS"))
-saveRDS(ve_df, here::here("clean data", "ve_results2.RDS"))
+saveRDS(inc_df, here::here("clean data", "inc_results3.RDS"))
+saveRDS(risk_df, here::here("clean data", "risk_results3.RDS"))
+saveRDS(ve_df, here::here("clean data", "ve_results3.RDS"))
