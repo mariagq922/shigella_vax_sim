@@ -56,11 +56,13 @@ ggplot(ss.df |>
   scale_y_continuous(labels = percent_format(scale = 100)) + 
   scale_color_brewer(palette = "Dark2") +  
   theme_minimal() + 
-  theme(legend.position = "right",
+  theme(legend.position = "bottom",
         axis.text.x = element_text(angle = 45, hjust = 1),
-        strip.placement = "outside")
+        strip.placement = "outside") +
+  guides(color = guide_legend(ncol = 1),
+         shape = guide_legend(ncol = 1))
 
-ggsave(here::here("figures","sens_spec.jpg"),width = 10, height = 6)
+ggsave(here::here("figures","sens_spec.jpg"),width = 8, height = 7)
 
 # Figure: All diarrhea incidence ----
 
