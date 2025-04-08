@@ -225,6 +225,41 @@ ggplot(sample.df %>%
         legend.position = "none")  # Rotate x-axis labels
 
 ggsave(here::here("figures","main_sample_size.jpg"),width = 6,height = 7)
+
+# Figure: VE bias vs sample size ----
+bias.sample <- ve_main |>
+  filter(measure == "VE Bias") |>
+  left_join(sample.df %>% 
+              filter(scenario == "Main"), 
+            by = c("country_id","endpoint","severity","scenario")) |>
+  mutate(endpoint = factor(endpoint,
+                           levels = c("Endpoint 1:\nAny Shigella",
+                                      "Endpoint 2A:\nShigella Ct<28.8",
+                                      "Endpoint 2B:\nShigella Ct<30.4",
+                                      "Endpoint 3:\nAny Shigella +\nno other pathogen"),
+                           labels = c("Endpoint 1: Any Shigella",
+                                      "Endpoint 2A: Shigella Ct<28.8",
+                                      "Endpoint 2B: Shigella Ct<30.4",
+                                      "Endpoint 3: Any Shigella + no other pathogen")))
+
+ggplot(data = bias.sample, aes(x = ntotal,y = mean, shape = endpoint,color = country_id))+
+  geom_hline(yintercept = 0, linetype = "dashed", color = "grey", size = 0.8) +
+  geom_point()+
+  geom_errorbar(aes(ymin = lower, ymax = upper), 
+                width = 0.2,
+                linewidth = 0.35) + 
+  facet_wrap(vars(severity),ncol = 1)+
+  theme_linedraw() +  
+  labs(x = "Sample size", y = "Bias in observed VE", 
+       shape = "Endpoint", color = "Country") +
+  scale_y_continuous(labels = percent_format(scale = 100)) + 
+  scale_color_brewer(palette = "Dark2") +  
+  theme_linedraw() + 
+  theme(legend.position = "right",
+        strip.background = element_rect(fill = "white"),
+        strip.text = element_text(color = "black"))
+
+ggsave(here::here("figures","ve_bias_vs_sample.jpg"),height = 8, width = 7)
 ################################################################################
 ########### Summarize across scenarios #########################################
 ################################################################################
