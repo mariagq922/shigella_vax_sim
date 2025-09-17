@@ -4,7 +4,8 @@ pacman::p_load(dplyr,
                ggplot2,
                scales,
                purrr,
-               openxlsx)
+               openxlsx,
+               stringr)
 
 # data ----
 ss.df <- readRDS(here::here("clean data","sens_spec_results.RDS"))
@@ -99,6 +100,30 @@ ggplot(ss.df |>
         strip.text = element_text(color = "black")) 
 
 ggsave(here::here("figures","sens_spec_defense.jpg"),width = 9, height = 5.5)
+
+# Figure for PDVAC: sensitivity and specificity for Peru GEMS MSD ----
+
+ggplot(ss.df |> 
+         filter(scenario == "Main",
+                country_id == "Peru",
+                severity == "GEMS MSD",
+                !str_starts(endpoint, "Endpoint 2B")) |>
+         mutate(endpoint = str_replace(endpoint, "^Endpoint 2A", "Endpoint 2")),
+       aes(x = endpoint, y = mean)) +
+  geom_point(size = 2) +  
+  geom_errorbar(aes(ymin = lower, ymax = upper), 
+                width = 0.2) + 
+  facet_grid(. ~ measure, scales = "free", switch = "y") +  
+  labs(x = "Endpoint", y = NULL) +
+  scale_y_continuous(labels = percent_format(scale = 100),
+                     limits = c(0,1), breaks = seq(0,1,0.2)) + 
+  theme_linedraw() + 
+  theme(axis.text.x = element_text(angle = 45, hjust = 1),
+        strip.placement = "outside",
+        strip.background = element_rect(fill = "white", color = "white"),
+        strip.text = element_text(color = "black"))
+
+ggsave(here::here("figures","sens_spec_PDVAC.jpg"),width = 6, height = 4)
 
 # Figure: All diarrhea incidence ----
 
@@ -207,7 +232,29 @@ ggplot(ve_main |>
 
 ggsave(here::here("figures","ve_bias.jpg"),width = 9, height = 4)
 
+# Figure for PDVAC: VE bias for Peru GEMS MSD ----
 
+ggplot(ve_main |>
+         filter(measure == "VE Bias",
+                country_id == "Peru",
+                severity == "GEMS MSD",
+                !str_starts(endpoint, "Endpoint 2B")) |>
+         mutate(endpoint = str_replace(endpoint, "^Endpoint 2A", "Endpoint 2")), 
+       aes(x = endpoint, y = mean)) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "grey", size = 0.8) +
+  geom_point(size = 1.5) +  
+  geom_errorbar(aes(ymin = lower, ymax = upper), 
+                width = 0.2,
+                linewidth = 0.35) + 
+  scale_y_continuous(labels = scales::percent_format(scale = 100), 
+                     limits = c(-0.5, 0.5),
+                     breaks = seq(-0.5,0.5,by = 0.1)) + 
+  labs(x = "Endpoint", y = "Bias in observed VE") +
+  theme_minimal() + 
+  theme(axis.text.x = element_text(angle = 45, hjust = 1),
+        strip.placement = "outside")
+
+ggsave(here::here("figures","ve_bias_PDVAC.jpg"),width = 5, height = 4)
 
 # Figure: sample size ----
 ggplot(sample.df %>% 
