@@ -174,11 +174,15 @@ sev.df <- tac %>%
                             agedays>=12*30.5 & agedays<18*30.5 ~ "12-17 months",
                             agedays>=18*30.5 ~ "18-24 months"))
 
+## JUST ADDED: filtering these two models for shigella diarrhea
 # Fit LMM for severity score
-lmm_score <- lmer(score ~ agegrp + (1 | country_id), data = sev.df, REML = FALSE)
+lmm_score <- lmer(score ~ agegrp + (1 | country_id), data = sev.df %>% filter(shig.diar == 1), REML = FALSE)
 
 # Fit logistic regression model for GEMS-defining case probability
-glm_gems <- glm(gemsdef ~ agegrp + country_id, data = sev.df, family = binomial)
+glm_gems <- glm(gemsdef ~ agegrp + country_id, data = sev.df %>% filter(shig.diar == 1), family = binomial)
+glm_gems2 <- glm(gemsdef ~ agegrp + country_id + score, data = sev.df %>% filter(shig.diar == 1), family = binomial)
+glm_gems3 <- glm(gemsdef ~ agegrp + country_id + as.factor(score), data = sev.df %>% filter(shig.diar == 1), family = binomial)
+
 
 # Generate predictions for each row
 sev.df <- sev.df %>%
