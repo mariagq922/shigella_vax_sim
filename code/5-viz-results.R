@@ -254,7 +254,7 @@ ggplot(ve_main |>
   theme(axis.text.x = element_text(angle = 45, hjust = 1),
         strip.placement = "outside")
 
-ggsave(here::here("figures","ve_bias_PDVAC.jpg"),width = 5, height = 4)
+ggsave(here::here("figures","ve_bias_PDVAC.jpg"),width = 3, height = 4)
 
 # Figure: sample size ----
 ggplot(sample.df %>% 
