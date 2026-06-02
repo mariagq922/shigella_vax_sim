@@ -16,12 +16,13 @@ agegroups <- c("12-17 months","18-24 months")
 
 # formatted data to estimate incidence of shigella & other diarrhea ----
 inc.df <- tac %>% 
-  select(country_id,pid,sid,date,agedays,stooltype) %>% 
+  select(country_id,pid,sid,date,agedays,stooltype,shigella_eiec,shigella_micro) %>% 
   mutate(date = as.Date(date, format = "%m/%d/%Y")) %>% 
   mutate(diarrhea = ifelse(stooltype == "D1",1,0)) %>% 
   left_join(shig.cause,by = "sid") %>% 
   mutate(month_year = as.yearmon(date),
-         shig.diar = ifelse(grepl("Shigella",diarrhea.cause),1,0)) %>% 
+         shig.diar = ifelse(grepl("Shigella",diarrhea.cause) | (diarrhea == 1 & shigella_micro == 1),1,0),
+         shig.diar = ifelse(is.na(shig.diar) & diarrhea == 1,0,shig.diar)) %>% 
   mutate(other.diar = ifelse(diarrhea == 1 & shig.diar == 0,1,0)) %>% 
   group_by(country_id,pid,month_year) %>% 
   mutate(agemonth = mean(agedays/30.5)) %>% 
@@ -73,21 +74,21 @@ est.df$count_other <- exp(est.df$log_count_other)
 est.df <- est.df %>%
   mutate(IR_other = count_other / obs_months)  # obs_months is 1 here
 
-# saveRDS(est.df %>%
-#           filter(country_id %in% countries,
-#                  agegrp %in% agegroups) %>%
-#           select(country_id,agegrp,IR_other,IR_shigella),here::here("sim param data","diarrhea_incidence.RDS"))
+saveRDS(est.df %>%
+          filter(country_id %in% countries,
+                 agegrp %in% agegroups) %>%
+          select(country_id,agegrp,IR_other,IR_shigella),here::here("sim param data","diarrhea_incidence.RDS"))
 
 # Probability of subclinical shigella ----
-shig.sub <- ds %>% 
-  select(country_id,pid,sid,agedays,shigella_eiec) %>% 
+shig.sub <- tac %>% 
+  select(country_id,pid,sid,agedays,stooltype,shigella_eiec,shigella_micro) %>% 
   left_join(shig.cause,by = "sid") %>% 
   mutate(agemonths = floor(agedays/30.5),
          agegrp = case_when(agemonths<6 ~ "0-5 months",
                             agemonths>=6 & agemonths<12 ~ "6-11 months",
                             agemonths>=12 & agemonths<18 ~ "12-17 months",
                             agemonths>=18 ~ "18-24 months"),
-         shigella.diarrhea = ifelse(grepl("Shigella",diarrhea.cause),1,0),
+         shigella.diarrhea = ifelse(grepl("Shigella",diarrhea.cause) | (stooltype == "D1" & shigella_micro == 1),1,0),
          shigella.subclin = ifelse(shigella_eiec < 35 & shigella.diarrhea == 0, 1, 0))
 
 shig.sub2 <- shig.sub %>% 
@@ -116,11 +117,11 @@ est.df2 <- expand.grid(
 est.df2$predicted_log_odds <- predict(m3, est.df2, type = "link")
 est.df2$predicted_prob <- exp(est.df2$predicted_log_odds) / (1 + exp(est.df2$predicted_log_odds))
 
-# saveRDS(est.df2 %>% 
-#           filter(country_id %in% countries,
-#                  agegrp %in% agegroups) %>% 
-#           select(country_id,agegrp,prev.diarrhea,predicted_prob),
-#         here::here("sim param data","shigella_subclinical_prob.RDS"))
+saveRDS(est.df2 %>% 
+          filter(country_id %in% countries,
+                 agegrp %in% agegroups) %>% 
+          select(country_id,agegrp,prev.diarrhea,predicted_prob),
+        here::here("sim param data","shigella_subclinical_prob.RDS"))
 
 # Probability of other pathogen detections ----
 other.det <- tac %>% 
@@ -156,94 +157,106 @@ est.df3 <- expand.grid(
 est.df3$predicted_log_odds <- predict(m4, est.df3, type = "link")
 est.df3$predicted_prob <- exp(est.df3$predicted_log_odds) / (1 + exp(est.df3$predicted_log_odds))
 
-# saveRDS(est.df3 %>% 
-#           filter(country_id %in% countries,
-#                  agegrp %in% agegroups) %>% 
-#           select(country_id,agegrp,predicted_prob),
-#         here::here("sim param data","other_subclinical_prob.RDS"))
+saveRDS(est.df3 %>% 
+          filter(country_id %in% countries,
+                 agegrp %in% agegroups) %>% 
+          select(country_id,agegrp,predicted_prob),
+        here::here("sim param data","other_subclinical_prob.RDS"))
 
-# Severity score distribution ----
+# Shigella severity and culture probability ----
 sev.df <- tac %>% 
-  select(country_id,pid,sid,agedays,stooltype,score,gemsdef,shigella_eiec) %>% 
+  select(country_id,pid,sid,agedays,stooltype,score,gemsdef,shigella_eiec,shigella_micro) %>% 
   mutate(diarrhea = ifelse(stooltype == "D1",1,0)) %>% 
   left_join(shig.cause,by = "sid") %>% 
-  mutate(shig.diar = ifelse(grepl("Shigella",diarrhea.cause),1,0),
+  mutate(shig.diar = ifelse(grepl("Shigella",diarrhea.cause) | (diarrhea == 1 & shigella_micro == 1),1,0),
          other.diar = ifelse(diarrhea == 1 & shig.diar == 0,1,0),
          agegrp = case_when(agedays<6*30.5 ~ "0-5 months",
                             agedays>=6*30.5 & agedays<12*30.5 ~ "6-11 months",
                             agedays>=12*30.5 & agedays<18*30.5 ~ "12-17 months",
-                            agedays>=18*30.5 ~ "18-24 months"))
+                            agedays>=18*30.5 ~ "18-24 months")) |> 
+  mutate(agegrp = relevel(factor(agegrp), ref = "12-17 months"),
+          country_id = relevel(factor(country_id), ref = "BG")) 
 
-## JUST ADDED: filtering these two models for shigella diarrhea
-# Fit LMM for severity score
-lmm_score <- lmer(score ~ agegrp + (1 | country_id), data = sev.df %>% filter(shig.diar == 1), REML = FALSE)
-
-# Fit logistic regression model for GEMS-defining case probability
-glm_gems <- glm(gemsdef ~ agegrp + country_id, data = sev.df %>% filter(shig.diar == 1), family = binomial)
-glm_gems2 <- glm(gemsdef ~ agegrp + country_id + score, data = sev.df %>% filter(shig.diar == 1), family = binomial)
-glm_gems3 <- glm(gemsdef ~ agegrp + country_id + as.factor(score), data = sev.df %>% filter(shig.diar == 1), family = binomial)
-
-
-# Generate predictions for each row
-sev.df <- sev.df %>%
-  mutate(
-    mean_sev_pred = predict(lmm_score, newdata = ., type = "response"),
-    p_gems_pred = predict(glm_gems, newdata = ., type = "response")
-  )
-
-# Summarize the model-based estimates by country and age group
-shig.sev <- sev.df %>%
-  filter(shig.diar == 1) %>%
+# 1. Score distribution: observed mean/SD by country x agegrp
+score_params <- sev.df %>%
+  filter(shig.diar == 1,
+         country_id %in% countries,
+        agegrp %in% agegroups) %>%
   group_by(country_id, agegrp) %>%
   summarise(
-    p_gems = mean(p_gems_pred),  # Model-based estimate for GEMS proportion
-    mean_sev = mean(mean_sev_pred),  # Model-based mean severity score
-    sd_sev = sd(score),  # SD of observed severity scores
-    n = n(),  # Sample size
-    .groups = "drop"
-  ) %>%
-  mutate(type = "Shigella")
-
-# saveRDS(shig.sev %>%
-#           filter(country_id %in% countries,
-#                  agegrp %in% agegroups) %>%
-#           select(country_id,agegrp,p_gems,mean_sev,sd_sev,n),
-#         here::here("sim param data","shigella_severity.RDS"))
-
-# Fit LMM for severity score
-lmm_score_other <- lmer(score ~ agegrp + (1 | country_id), data = sev.df %>% filter(other.diar == 1), REML = FALSE)
-
-# Fit logistic regression model for GEMS-defining case probability
-glm_gems_other <- glm(gemsdef ~ agegrp + country_id, data = sev.df %>% filter(other.diar == 1), family = binomial)
-
-# Generate predictions for each row
-sev.df <- sev.df %>%
-  mutate(
-    mean_sev_pred_other = predict(lmm_score_other, newdata = ., type = "response"),
-    p_gems_pred_other = predict(glm_gems_other, newdata = ., type = "response")
+    mean_score = mean(score),
+    sd_score   = sd(score),
+    n          = n(),
+    .groups    = "drop"
   )
 
-# Summarize the model-based estimates by country and age group
-other.sev <- sev.df %>%
-  filter(other.diar == 1) %>%
+# 2. P(gemsdef): logistic regression with continuous score
+glm_gems <- glm(gemsdef ~ agegrp + country_id + score,
+                data = sev.df %>% filter(shig.diar == 1),
+                family = binomial)
+# also tried fitting with score as factor, with restricted cubic spline, and as log(score) and linear was the best fit
+
+gems_params <- list(
+  coefs = coef(glm_gems),
+  vcov  = vcov(glm_gems)
+)
+
+# 3. P(culture+): observed proportion by country x agegrp x gemsdef
+glm_culture <- glm(shigella_micro ~ agegrp + country_id + gemsdef,
+                data = sev.df %>% filter(shig.diar == 1),
+                family = binomial)
+
+culture_params <- list(
+  coefs = coef(glm_culture),
+  vcov  = vcov(glm_culture)
+)
+
+# save severity and culture parameters
+sev_params <- list(
+  score_params   = score_params,
+  gems_params    = gems_params,
+  culture_params = culture_params,
+  ref_agegrp     = levels(sev.df$agegrp)[1],
+  ref_country    = levels(sev.df$country_id)[1]
+)
+
+saveRDS(sev_params, here::here("sim param data","shigella_severity.RDS"))
+
+# Other diarrhea severity ----
+
+# 1. Score distribution: observed mean/SD by country x agegrp
+other_score_params <- sev.df %>%
+  filter(other.diar == 1,
+         country_id %in% countries,
+        agegrp %in% agegroups) %>%
   group_by(country_id, agegrp) %>%
   summarise(
-    p_gems = mean(p_gems_pred_other),  # Model-based estimate for GEMS proportion
-    mean_sev = mean(mean_sev_pred_other),  # Model-based mean severity score
-    sd_sev = sd(score),  # SD of observed severity scores
-    n = n(),  # Sample size
-    .groups = "drop"
-  ) %>%
-  mutate(type = "Other")
+    mean_score = mean(score),
+    sd_score   = sd(score),
+    n          = n(),
+    .groups    = "drop"
+  )
 
-sev <- shig.sev %>% 
-  add_row(other.sev)
+# 2. P(gemsdef): logistic regression with continuous score
+glm_gems_other <- glm(gemsdef ~ agegrp + country_id + score,
+                data = sev.df %>% filter(other.diar == 1),
+                family = binomial)
+# also tried fitting with score as factor, with restricted cubic spline, and as log(score) and linear was the best fit
 
-# saveRDS(sev %>%
-#           filter(country_id %in% countries,
-#                  agegrp %in% agegroups) %>%
-#           select(country_id,agegrp,p_gems,type,mean_sev,sd_sev,n),
-#         here::here("sim param data","severity.RDS"))
+other_gems_params <- list(
+  coefs = coef(glm_gems_other),
+  vcov  = vcov(glm_gems_other)
+)
+
+# save severity and culture parameters
+other_sev_params <- list(
+  score_params   = other_score_params,
+  gems_params    = other_gems_params,
+  ref_agegrp     = levels(sev.df$agegrp)[1],
+  ref_country    = levels(sev.df$country_id)[1]
+)
+
+saveRDS(other_sev_params, here::here("sim param data","other_severity.RDS"))
 
 # Shigella Ct distribution ----
 
