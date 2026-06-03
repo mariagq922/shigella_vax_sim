@@ -6,11 +6,12 @@ source(here::here("code", "1-parameters.R"))
 # compile C++ functions once, before any parallelism ----
 message("Compiling C++ functions...")
 sourceCpp(here::here("code", "2-functions.cpp"))
+cpp_lib <- sourceCpp(here::here("code", "2-functions.cpp"), rebuild = FALSE)$output_file
 message("Done.\n")
 
 # set number of children and simulations ----
-n_simulations <- 100
-n_children    <- 4000
+n_simulations <- 1000
+n_children    <- 20000
 
 # set up parallel workers once, before the scenario loop ----
 message(sprintf("Setting up parallel workers (%d simulations x %d children)...",
@@ -77,7 +78,7 @@ for (i in seq_along(ve_params_list)) {
     seq_len(n_simulations),
     future.seed = 2024L,
     function(x) {
-      Rcpp::sourceCpp(here::here("code", "2-functions.cpp"))
+      Rcpp::sourceCpp(file = here::here("code", "2-functions.cpp"), rebuild = FALSE)
       simulate_trial(n_children, n_months, countries,
                      diarrhea_ir2, shigella_sub2, other_sub,
                      sev_params2, other_sev_params2,

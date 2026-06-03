@@ -1,108 +1,19 @@
 library(Rcpp)
-cppFunction("
-#include <Rcpp.h>
-#include <unordered_map>
-#include <tuple>
-#include <vector>
-#include <limits>
-
-using namespace Rcpp;
-using KeyType = std::tuple<int, std::string, int>;
-
-struct TupleHash {
-  std::size_t operator()(const KeyType& key) const {
-    return std::hash<int>()(std::get<0>(key)) ^
-           std::hash<std::string>()(std::get<1>(key)) ^
-           std::hash<int>()(std::get<2>(key));
-  }
-};
-
-// [[Rcpp::export]]
-DataFrame calculate_person_time_cpp(DataFrame data, std::string truth, std::string endpoint) {
-  IntegerVector sim         = data[\"sim\"];
-  CharacterVector country_id = data[\"country_id\"];
-  IntegerVector child       = data[\"child\"];
-  IntegerVector month       = data[\"month\"];
-  LogicalVector truth_col    = as<LogicalVector>(data[truth]);
-  LogicalVector endpoint_col = as<LogicalVector>(data[endpoint]);
-
-  int n = sim.size();
-  IntegerVector first_true_month(n, NA_INTEGER);
-  IntegerVector first_obs_month(n, NA_INTEGER);
-  IntegerVector person_time_true(n);
-  IntegerVector person_time_obs(n);
-  IntegerVector true_event(n);
-  IntegerVector obs_event(n);
-
-  std::unordered_map<KeyType, std::vector<int>, TupleHash> grouped_data;
-
-  for (int i = 0; i < n; i++) {
-    KeyType key = std::make_tuple(sim[i], std::string(country_id[i]), child[i]);
-    grouped_data[key].push_back(i);
-  }
-
-  for (auto& entry : grouped_data) {
-    auto& indices = entry.second;
-    int min_true = std::numeric_limits<int>::max();
-    int min_obs  = std::numeric_limits<int>::max();
-    int max_month = 0;
-
-    for (int idx : indices) {
-      if (truth_col[idx])    min_true  = std::min(min_true,  month[idx]);
-      if (endpoint_col[idx]) min_obs   = std::min(min_obs,   month[idx]);
-      max_month = std::max(max_month, month[idx]);
-    }
-
-    bool true_found = (min_true != std::numeric_limits<int>::max());
-    bool obs_found  = (min_obs  != std::numeric_limits<int>::max());
-
-    for (int idx : indices) {
-      first_true_month[idx]  = true_found ? min_true : NA_INTEGER;
-      first_obs_month[idx]   = obs_found  ? min_obs  : NA_INTEGER;
-      person_time_true[idx]  = true_found ? min_true : max_month;
-      person_time_obs[idx]   = obs_found  ? min_obs  : max_month;
-      true_event[idx]        = true_found ? 1 : 0;
-      obs_event[idx]         = obs_found  ? 1 : 0;
-    }
-  }
-
-  return DataFrame::create(
-    _[\"sim\"]              = sim,
-    _[\"country_id\"]       = country_id,
-    _[\"child\"]            = child,
-    _[\"first_true_month\"] = first_true_month,
-    _[\"first_obs_month\"]  = first_obs_month,
-    _[\"person_time_true\"] = person_time_true,
-    _[\"person_time_obs\"]  = person_time_obs,
-    _[\"true_event\"]       = true_event,
-    _[\"obs_event\"]        = obs_event,
-    _[\"endpoint\"]         = CharacterVector(n, endpoint)
-  );
-}
-")
+sourceCpp(here::here("code", "functions", "person-time.cpp"))
 
 # Function to process incidence and VE ----
 f.proc.ve <- function(df, super_true_ve) {
 
-  # Person-time for all endpoint groups ----
-  person_time_data <- bind_rows(lapply(endpoints, function(ep) {
-    calculate_person_time_cpp(df, "shigella_diarrhea", ep) %>% distinct()
-  }))
+  # Person-time for all endpoint groups — single pass over data ----
+  all_endpoints <- c(endpoints, sevscore_endpoints, sevgems_endpoints)
+  truth_cols    <- c(rep("shigella_diarrhea",           length(endpoints)),
+                     rep("sev.score.shigella_diarrhea", length(sevscore_endpoints)),
+                     rep("sev.gems.shigella_diarrhea",  length(sevgems_endpoints)))
 
-  sevscore_person_time_data <- bind_rows(lapply(sevscore_endpoints, function(ep) {
-    calculate_person_time_cpp(df, "sev.score.shigella_diarrhea", ep) %>% distinct()
-  }))
-
-  sevgems_person_time_data <- bind_rows(lapply(sevgems_endpoints, function(ep) {
-    calculate_person_time_cpp(df, "sev.gems.shigella_diarrhea", ep) %>% distinct()
-  }))
+  person_time_all <- calculate_person_time_all_cpp(df, truth_cols, all_endpoints)
 
   # Incidence by country and simulation ----
-  incidence_by_country_sim <- bind_rows(
-    person_time_data,
-    sevscore_person_time_data,
-    sevgems_person_time_data
-  ) |>
+  incidence_by_country_sim <- person_time_all |>
     left_join(df |> select(sim, country_id, child, vax) |> distinct(),
               by = c("sim", "country_id", "child")) |>
     group_by(sim, country_id, vax, endpoint) |>
