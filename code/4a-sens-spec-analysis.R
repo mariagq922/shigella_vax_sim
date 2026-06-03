@@ -1,3 +1,13 @@
+# Endpoint column name vectors (used in simulation, analysis, and workers) ----
+endpoints <- c("endpt1", "endpt2.1", "endpt2.2", "endpt3",
+               "endpt4.1", "endpt4.2", "endpt.culture")
+
+sevscore_endpoints <- c("sev1.endpt1", "sev1.endpt2.1", "sev1.endpt2.2", "sev1.endpt3",
+                        "sev1.endpt4.1", "sev1.endpt4.2", "sev1.endpt.culture")
+
+sevgems_endpoints  <- c("sev2.endpt1", "sev2.endpt2.1", "sev2.endpt2.2", "sev2.endpt3",
+                        "sev2.endpt4.1", "sev2.endpt4.2", "sev2.endpt.culture")
+
 # Endpoint factor levels and labels (shared with 4b-ve-analysis.R) ----
 endpoint_levels <- c("endpt1", "endpt2.1", "endpt2.2", "endpt3",
                      "endpt4.1", "endpt4.2", "endpt.culture")
