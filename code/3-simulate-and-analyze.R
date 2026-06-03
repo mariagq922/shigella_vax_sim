@@ -13,12 +13,13 @@ message("Compiling person-time functions...")
 sourceCpp(here::here("code", "functions", "person-time.cpp"))
 message("Done.\n")
 
-# Parallel workers ----
+# chunk_size controls how many sims run before workers are recycled ----
+# reduce if memory is still tight; increase to reduce worker startup overhead
 n_simulations <- 1000
 n_children    <- 20000
-chunk_size    <- 100    # sims per batch — reduce if memory is still tight
-plan(multisession)
-message(sprintf("Workers ready (%d sims x %d children).\n", n_simulations, n_children))
+chunk_size    <- 100
+message(sprintf("Settings: %d sims x %d children, chunk size %d.\n",
+                n_simulations, n_children, chunk_size))
 
 # ---------------------------------------------------------------
 # within_sim_summarise()
@@ -94,10 +95,22 @@ within_sim_summarise <- function(raw, sim_id) {
     mutate(sim = sim_id) %>%
     select(sim, country_id, endpoint, TP, FN, TN, FP, sensitivity, specificity)
 
-  # --- person-time summary per (country_id, child, endpoint) ---
+  # --- per-sim incidence summary: aggregate to country x vax x endpoint ---
+  # calculate_person_time_all_cpp returns one row per child x country x endpoint.
+  # We immediately reduce to 168 rows (4 countries x 2 vax x 21 endpoints)
+  # so that only this tiny summary is returned to the main process.
   pt <- calculate_person_time_all_cpp(df, truth_cols, all_endpoints) %>%
     left_join(df %>% select(sim, country_id, child, vax) %>% distinct(),
-              by = c("sim", "country_id", "child"))
+              by = c("sim", "country_id", "child")) %>%
+    group_by(sim, country_id, vax, endpoint) %>%
+    summarise(
+      risk_true      = mean(true_event),
+      risk_obs       = mean(obs_event),
+      incidence_true = sum(true_event)  / sum(person_time_true),
+      incidence_obs  = sum(obs_event)   / sum(person_time_obs),
+      incidence_bias = incidence_obs - incidence_true,
+      .groups = "drop"
+    )
 
   list(ss = ss, pt = pt)
 }
@@ -135,16 +148,9 @@ f.aggregate_ss <- function(ss_list) {
 # ---------------------------------------------------------------
 f.aggregate_ve <- function(pt_list, super_true_ve) {
 
-  incidence_by_country_sim <- bind_rows(pt_list) %>%
-    group_by(sim, country_id, vax, endpoint) %>%
-    summarise(
-      risk_true      = mean(true_event),
-      risk_obs       = mean(obs_event),
-      incidence_true = sum(true_event)  / sum(person_time_true),
-      incidence_obs  = sum(obs_event)   / sum(person_time_obs),
-      incidence_bias = incidence_obs - incidence_true,
-      .groups = "drop"
-    )
+  # pt_list entries are already aggregated to (sim x country x vax x endpoint)
+  # inside within_sim_summarise — just bind them
+  incidence_by_country_sim <- bind_rows(pt_list)
 
   # CI summary
   incidence_by_country_ci <- incidence_by_country_sim %>%
@@ -348,6 +354,10 @@ for (i in seq_along(ve_params_list)) {
     message(sprintf("  Chunk %d/%d (sims %d-%d)...",
                     ch, n_chunks, min(sim_ids), max(sim_ids)))
 
+    # Recycle workers at the start of every chunk: kills old worker processes
+    # and spawns fresh ones so worker-held memory is fully released.
+    plan(sequential); gc(); plan(multisession)
+
     chunk_summaries <- future_lapply(
       sim_ids,
       future.seed = 2024L,
@@ -364,14 +374,17 @@ for (i in seq_along(ve_params_list)) {
     )
 
     for (j in seq_along(sim_ids)) {
-      sid          <- sim_ids[j]
+      sid            <- sim_ids[j]
       ss_rows[[sid]] <- chunk_summaries[[j]]$ss
       pt_rows[[sid]] <- chunk_summaries[[j]]$pt
     }
-    rm(chunk_summaries); gc()
+    # Kill workers immediately after extracting results
+    rm(chunk_summaries); plan(sequential); gc()
 
-    message(sprintf("    Done (%.1f sec).",
-                    (proc.time() - chunk_start)[["elapsed"]]))
+    n_stored <- sum(!sapply(pt_rows, is.null))
+    message(sprintf("    Done (%.1f sec). Stored %d/%d sim summaries.",
+                    (proc.time() - chunk_start)[["elapsed"]],
+                    n_stored, n_simulations))
   }
 
   sim_elapsed <- (proc.time() - scenario_start)[["elapsed"]]
