@@ -16,6 +16,7 @@ message("Done.\n")
 # Parallel workers ----
 n_simulations <- 1000
 n_children    <- 20000
+chunk_size    <- 100    # sims per batch — reduce if memory is still tight
 plan(multisession)
 message(sprintf("Workers ready (%d sims x %d children).\n", n_simulations, n_children))
 
@@ -328,41 +329,60 @@ for (i in seq_along(ve_params_list)) {
 
   super_true_ve <- as.character(ve$ve_disease)
 
-  message(sprintf("  Running %d simulations...", n_simulations))
+  # --- chunked simulation ---
+  # Run n_simulations in chunks of chunk_size. Each chunk is completed and
+  # its raw summaries discarded before the next chunk starts, so memory
+  # never accumulates beyond one chunk at a time.
+  # Only the tiny per-sim intermediate rows (~1 row per sim x country x vax
+  # x endpoint) are kept across chunks for the final quantile step.
+  chunks   <- split(seq_len(n_simulations),
+                    ceiling(seq_len(n_simulations) / chunk_size))
+  n_chunks <- length(chunks)
 
-  # Each worker: simulate + summarise, return only small summaries
-  sim_summaries <- future_lapply(
-    seq_len(n_simulations),
-    future.seed = 2024L,
-    function(x) {
-      Rcpp::sourceCpp(here::here("code", "2-functions.cpp"),             rebuild = FALSE)
-      Rcpp::sourceCpp(here::here("code", "functions", "person-time.cpp"), rebuild = FALSE)
-      # sourcing 4a defines endpoints, sevscore_endpoints, sevgems_endpoints,
-      # endpoint_levels, endpoint_labels, label_endpoints, sens_spec_fun
-      source(here::here("code", "4a-sens-spec-analysis.R"))
-      raw <- simulate_trial(n_children, n_months, countries,
-                            diarrhea_ir2, shigella_sub2, other_sub,
-                            sev_params2, other_sev_params2,
-                            shigella_ct2, other_ct)
-      within_sim_summarise(raw, sim_id = x)
+  ss_rows <- vector("list", n_simulations)
+  pt_rows <- vector("list", n_simulations)
+
+  for (ch in seq_along(chunks)) {
+    sim_ids     <- chunks[[ch]]
+    chunk_start <- proc.time()
+    message(sprintf("  Chunk %d/%d (sims %d-%d)...",
+                    ch, n_chunks, min(sim_ids), max(sim_ids)))
+
+    chunk_summaries <- future_lapply(
+      sim_ids,
+      future.seed = 2024L,
+      function(x) {
+        Rcpp::sourceCpp(here::here("code", "2-functions.cpp"),              rebuild = FALSE)
+        Rcpp::sourceCpp(here::here("code", "functions", "person-time.cpp"), rebuild = FALSE)
+        source(here::here("code", "4a-sens-spec-analysis.R"))
+        raw <- simulate_trial(n_children, n_months, countries,
+                              diarrhea_ir2, shigella_sub2, other_sub,
+                              sev_params2, other_sev_params2,
+                              shigella_ct2, other_ct)
+        within_sim_summarise(raw, sim_id = x)
+      }
+    )
+
+    for (j in seq_along(sim_ids)) {
+      sid          <- sim_ids[j]
+      ss_rows[[sid]] <- chunk_summaries[[j]]$ss
+      pt_rows[[sid]] <- chunk_summaries[[j]]$pt
     }
-  )
+    rm(chunk_summaries); gc()
+
+    message(sprintf("    Done (%.1f sec).",
+                    (proc.time() - chunk_start)[["elapsed"]]))
+  }
 
   sim_elapsed <- (proc.time() - scenario_start)[["elapsed"]]
-  message(sprintf("  Simulations complete (%.1f sec). Aggregating...", sim_elapsed))
+  message(sprintf("  All chunks complete (%.1f sec). Aggregating...", sim_elapsed))
 
-  # Split summaries
-  ss_list <- map(sim_summaries, "ss")
-  pt_list <- map(sim_summaries, "pt")
-  rm(sim_summaries); gc()
-
-  # Aggregate sens/spec
-  ss_result  <- f.aggregate_ss(ss_list) %>% mutate(scenario = scenario)
+  # Final aggregation across all sims
+  ss_result <- f.aggregate_ss(ss_rows) %>% mutate(scenario = scenario)
   ss_all[[scenario]] <- ss_result
 
-  # Aggregate VE/incidence/risk
-  ve_result  <- f.aggregate_ve(pt_list, super_true_ve)
-  ve_result  <- map(ve_result, ~ mutate(.x, scenario = scenario))
+  ve_result <- f.aggregate_ve(pt_rows, super_true_ve)
+  ve_result <- map(ve_result, ~ mutate(.x, scenario = scenario))
 
   saveRDS(ve_result, here::here("clean data", "scenario ve results",
                                 paste0(scenario, "_v2.rds")))
@@ -371,7 +391,7 @@ for (i in seq_along(ve_params_list)) {
   risk_all[[scenario]] <- ve_result$risk
   ve_all[[scenario]]   <- ve_result$ve
 
-  rm(ss_list, pt_list, ss_result, ve_result); gc()
+  rm(ss_rows, pt_rows, ss_result, ve_result); gc()
 
   total_elapsed   <- (proc.time() - scenario_start)[["elapsed"]]
   overall_elapsed <- (proc.time() - total_start)[["elapsed"]]
