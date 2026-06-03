@@ -78,7 +78,7 @@ ggplot(ss.df |>
   guides(color = guide_legend(ncol = 1),
          shape = guide_legend(ncol = 1))
 
-ggsave(here::here("figures","sens_spec.jpg"),width = 8, height = 7)
+ggsave(here::here("figures","sens_spec.jpg"),width = 14, height = 7)
 
 # Figure for defense: Sensitivity and specificity ----
 ggplot(ss.df |> 
@@ -99,7 +99,7 @@ ggplot(ss.df |>
         strip.background = element_rect(fill = "white", color = "white"),
         strip.text = element_text(color = "black")) 
 
-ggsave(here::here("figures","sens_spec_defense.jpg"),width = 9, height = 5.5)
+ggsave(here::here("figures","sens_spec_defense.jpg"),width = 16, height = 5.5)
 
 # Figure for PDVAC: sensitivity and specificity for Peru GEMS MSD ----
 
@@ -144,7 +144,7 @@ ggplot(inc_main |>
         axis.text.x = element_text(angle = 45, hjust = 1),
         strip.placement = "outside") 
 
-ggsave(here::here("figures","inc_all_diarrhea.jpg"),width = 8, height = 5)
+ggsave(here::here("figures","inc_all_diarrhea.jpg"),width = 14, height = 5)
 
 # Figure: Severe diarrhea (Severity score >=6) incidence ----
 
@@ -164,7 +164,7 @@ ggplot(inc_main |>
         axis.text.x = element_text(angle = 45, hjust = 1),
         strip.placement = "outside") 
 
-ggsave(here::here("figures","inc_sev_score_diarrhea.jpg"),width = 8, height = 5)
+ggsave(here::here("figures","inc_sev_score_diarrhea.jpg"),width = 14, height = 5)
 
 # Figure: Severe diarrhea (GEMS MSD) incidence ----
 
@@ -184,7 +184,7 @@ ggplot(inc_main |>
         axis.text.x = element_text(angle = 45, hjust = 1),
         strip.placement = "outside") 
 
-ggsave(here::here("figures","inc_sev_gems_diarrhea.jpg"),width = 8, height = 5)
+ggsave(here::here("figures","inc_sev_gems_diarrhea.jpg"),width = 14, height = 5)
 
 # Figure: VE ----
 ggplot(ve_main |>
@@ -205,7 +205,7 @@ ggplot(ve_main |>
         axis.text.x = element_text(angle = 45, hjust = 1),
         strip.placement = "outside") 
 
-ggsave(here::here("figures","ve_obs_true_main.jpg"),width = 8, height = 8)
+ggsave(here::here("figures","ve_obs_true_main.jpg"),width = 14, height = 8)
 
 
 # Figure: VE bias ----
@@ -230,7 +230,7 @@ ggplot(ve_main |>
         strip.placement = "outside") +
   guides(color = "none") # Hide the legend for color
 
-ggsave(here::here("figures","ve_bias.jpg"),width = 9, height = 4)
+ggsave(here::here("figures","ve_bias.jpg"),width = 16, height = 4)
 
 # Figure for PDVAC: VE bias for Peru GEMS MSD ----
 
@@ -271,7 +271,7 @@ ggplot(sample.df %>%
   theme(axis.text.x = element_text(angle = 45, hjust = 1),
         legend.position = "none")  # Rotate x-axis labels
 
-ggsave(here::here("figures","main_sample_size.jpg"),width = 6,height = 7)
+ggsave(here::here("figures","main_sample_size.jpg"),width = 10,height = 7)
 
 # Figure: VE bias vs sample size ----
 bias.sample <- ve_main |>
@@ -283,11 +283,17 @@ bias.sample <- ve_main |>
                            levels = c("Endpoint 1:\nAny Shigella",
                                       "Endpoint 2A:\nShigella Ct<28.8",
                                       "Endpoint 2B:\nShigella Ct<30.4",
-                                      "Endpoint 3:\nAny Shigella +\nno other pathogen"),
+                                      "Endpoint 3:\nAny Shigella +\nno other pathogen",
+                                      "Endpoint 4A:\nShigella Ct<28.8 +\nno other pathogen Ct<30",
+                                      "Endpoint 4B:\nShigella Ct<30.4 +\nno other pathogen Ct<30",
+                                      "Endpoint Culture:\nCulture positive"),
                            labels = c("Endpoint 1: Any Shigella",
                                       "Endpoint 2A: Shigella Ct<28.8",
                                       "Endpoint 2B: Shigella Ct<30.4",
-                                      "Endpoint 3: Any Shigella + no other pathogen")))
+                                      "Endpoint 3: Any Shigella + no other pathogen",
+                                      "Endpoint 4A: Shigella Ct<28.8 + no other pathogen Ct<30",
+                                      "Endpoint 4B: Shigella Ct<30.4 + no other pathogen Ct<30",
+                                      "Endpoint Culture: Culture positive")))
 
 ggplot(data = bias.sample, aes(x = ntotal,y = mean, shape = endpoint,color = country_id))+
   geom_hline(yintercept = 0, linetype = "dashed", color = "grey", size = 0.8) +
@@ -306,7 +312,7 @@ ggplot(data = bias.sample, aes(x = ntotal,y = mean, shape = endpoint,color = cou
         strip.background = element_rect(fill = "white"),
         strip.text = element_text(color = "black"))
 
-ggsave(here::here("figures","ve_bias_vs_sample.jpg"),height = 8, width = 7)
+ggsave(here::here("figures","ve_bias_vs_sample.jpg"),height = 8, width = 10)
 ################################################################################
 ########### Summarize across scenarios #########################################
 ################################################################################
@@ -339,28 +345,28 @@ sample.df <- dfs[[5]]
 # Figures: VE for varying VE against infection and disease ----
 
 f.ve.plot("VEinf = 0%")
-ggsave(here::here("figures","ve across scenarios","ve_obs_true_veinf0.jpg"),width = 8, height = 8)
+ggsave(here::here("figures","ve across scenarios","ve_obs_true_veinf0.jpg"),width = 14, height = 8)
 
 f.ve.plot("VEinf = 20%")
-ggsave(here::here("figures","ve across scenarios","ve_obs_true_veinf20.jpg"),width = 8, height = 8)
+ggsave(here::here("figures","ve across scenarios","ve_obs_true_veinf20.jpg"),width = 14, height = 8)
 
 f.ve.plot("VEdis = 30%")
-ggsave(here::here("figures","ve across scenarios","ve_obs_true_vedis30.jpg"),width = 8, height = 8)
+ggsave(here::here("figures","ve across scenarios","ve_obs_true_vedis30.jpg"),width = 14, height = 8)
 
 f.ve.plot("VEdis = 50%")
-ggsave(here::here("figures","ve across scenarios","ve_obs_true_vedis50.jpg"),width = 8, height = 8)
+ggsave(here::here("figures","ve across scenarios","ve_obs_true_vedis50.jpg"),width = 14, height = 8)
 
 f.ve.plot("0% reduction\nin severity")
-ggsave(here::here("figures","ve across scenarios","ve_obs_true_sev0.jpg"),width = 8, height = 8)
+ggsave(here::here("figures","ve across scenarios","ve_obs_true_sev0.jpg"),width = 14, height = 8)
 
 f.ve.plot("30% reduction\nin severity")
-ggsave(here::here("figures","ve across scenarios","ve_obs_true_sev30.jpg"),width = 8, height = 8)
+ggsave(here::here("figures","ve across scenarios","ve_obs_true_sev30.jpg"),width = 14, height = 8)
 
 f.ve.plot("0% reduction\nin pathogen quantity")
-ggsave(here::here("figures","ve across scenarios","ve_obs_true_ct0.jpg"),width = 8, height = 8)
+ggsave(here::here("figures","ve across scenarios","ve_obs_true_ct0.jpg"),width = 14, height = 8)
 
 f.ve.plot("20% reduction\nin pathogen quantity")
-ggsave(here::here("figures","ve across scenarios","ve_obs_true_ct20.jpg"),width = 8, height = 8)
+ggsave(here::here("figures","ve across scenarios","ve_obs_true_ct20.jpg"),width = 14, height = 8)
 
 # Tables: Main incidence and risk ----
 inc.tbl <- inc_df %>% 
@@ -428,7 +434,7 @@ ggplot(data = ss.df %>% filter(severity == "All diarrhea"),
   theme_bw() + 
   theme(legend.position = "bottom",
         axis.text.x = element_text(angle = 90, vjust = 0.5, hjust = 1))
-ggsave(here::here("figures","all_diar_sens_spec_scenarios.jpg"),width = 11,height = 8)
+ggsave(here::here("figures","all_diar_sens_spec_scenarios.jpg"),width = 18,height = 8)
 
 ggplot(data = ss.df %>% filter(severity == "Severity score >=6"),
        aes(x = scenario, y = mean, color = country_id))+
@@ -443,7 +449,7 @@ ggplot(data = ss.df %>% filter(severity == "Severity score >=6"),
   theme_bw() + 
   theme(legend.position = "bottom",
         axis.text.x = element_text(angle = 90, vjust = 0.5, hjust = 1))
-ggsave(here::here("figures","score_msd_sens_spec_scenarios.jpg"),width = 11,height = 8)
+ggsave(here::here("figures","score_msd_sens_spec_scenarios.jpg"),width = 18,height = 8)
 
 ggplot(data = ss.df %>% filter(severity == "GEMS MSD"),
        aes(x = scenario, y = mean, color = country_id))+
@@ -458,7 +464,7 @@ ggplot(data = ss.df %>% filter(severity == "GEMS MSD"),
   theme_bw() + 
   theme(legend.position = "bottom",
         axis.text.x = element_text(angle = 90, vjust = 0.5, hjust = 1))
-ggsave(here::here("figures","gems_msd_sens_spec_scenarios.jpg"),width = 11,height = 8)
+ggsave(here::here("figures","gems_msd_sens_spec_scenarios.jpg"),width = 18,height = 8)
 
 # Tables: VE ----
 main.ve.tbl <- ve_df %>% 
@@ -560,7 +566,7 @@ ggplot(data = ve_df %>% filter(measure == "VE Bias"),
   theme_bw() + 
   theme(legend.position = "bottom",
         axis.text.x = element_text(angle = 90, vjust = 0.5, hjust = 1))
-ggsave(here::here("figures","ve_bias_scenarios.jpg"),width = 11,height = 8)
+ggsave(here::here("figures","ve_bias_scenarios.jpg"),width = 18,height = 8)
 
 # save all tables ----
 wb <- createWorkbook()
