@@ -1,172 +1,175 @@
 #include <Rcpp.h>
+#include <unordered_map>
+#include <string>
 using namespace Rcpp;
 
-// Function Prototypes
-int diarrhea_event(double lambda);
-NumericVector diarrhea_lambda(DataFrame data, int vax_status, std::string age_group, std::string country);
-double simulate_score(DataFrame score_params, int vax_status, std::string age_group, std::string country);
-int simulate_gemsdef(List gems_params, double score, std::string age_group, std::string country);
-int simulate_culture(List culture_params, int gemsdef, std::string age_group, std::string country);
-double simulate_other_score(DataFrame score_params, std::string age_group, std::string country);
-int simulate_other_gemsdef(List gems_params, double score, std::string age_group, std::string country);
-double assign_shig_ct(DataFrame data, int vax_status, std::string age_group, std::string country, std::string type, std::string severity);
-double assign_other_ct(DataFrame data, std::string age_group, std::string country, int diarrhea);
-int shigella_det(DataFrame data, int vax_status, std::string age_group, std::string country, int prev_diarrhea);
-int other_det(DataFrame data, std::string age_group, std::string country);
+// ---------------------------------------------------------------
+// Lookup key: country x agegrp (used by most parameter tables)
+// ---------------------------------------------------------------
+struct CAKey {
+  std::string country;
+  std::string agegrp;
+  bool operator==(const CAKey& o) const {
+    return country == o.country && agegrp == o.agegrp;
+  }
+};
+
+struct CAKeyHash {
+  std::size_t operator()(const CAKey& k) const {
+    return std::hash<std::string>()(k.country) ^
+          (std::hash<std::string>()(k.agegrp) << 1);
+  }
+};
 
 // ---------------------------------------------------------------
-// Determine whether diarrhea occurs in a given month
-// [[Rcpp::export]]
-int diarrhea_event(double lambda) {
-  if (R::rexp(1 / lambda) <= 1) {
-    return 1;
-  } else {
-    return 0;
+// Pre-built lookup structs (populated once, used millions of times)
+// ---------------------------------------------------------------
+
+struct IRParams {
+  double ir_shigella;
+  double vax_ir_shigella;
+  double ir_other;
+};
+
+struct ScoreParams {
+  double mean_score;
+  double vax_mean_score;
+  double sd_score;
+};
+
+struct SubclinParams {
+  double pred_prob_0;      // prev_diarrhea == 0
+  double pred_prob_1;      // prev_diarrhea == 1
+  double vax_pred_prob_0;
+  double vax_pred_prob_1;
+};
+
+struct OtherSubParams {
+  double pred_prob;
+};
+
+// Ct lookup key: country x agegrp x shigella_type x severity
+struct CtKey {
+  std::string country;
+  std::string agegrp;
+  std::string shigella_type;
+  std::string severity;
+  bool operator==(const CtKey& o) const {
+    return country == o.country && agegrp == o.agegrp &&
+           shigella_type == o.shigella_type && severity == o.severity;
   }
+};
+struct CtKeyHash {
+  std::size_t operator()(const CtKey& k) const {
+    size_t h = std::hash<std::string>()(k.country);
+    h ^= std::hash<std::string>()(k.agegrp)        << 1;
+    h ^= std::hash<std::string>()(k.shigella_type) << 2;
+    h ^= std::hash<std::string>()(k.severity)      << 3;
+    return h;
+  }
+};
+struct ShigCtParams {
+  double mean_ct;
+  double vax_mean_ct;
+  double sd_ct;
+};
+
+// Other Ct lookup key: country x agegrp x diarrhea(0/1)
+struct OtherCtKey {
+  std::string country;
+  std::string agegrp;
+  int diarrhea;
+  bool operator==(const OtherCtKey& o) const {
+    return country == o.country && agegrp == o.agegrp && diarrhea == o.diarrhea;
+  }
+};
+struct OtherCtKeyHash {
+  std::size_t operator()(const OtherCtKey& k) const {
+    return std::hash<std::string>()(k.country) ^
+          (std::hash<std::string>()(k.agegrp) << 1) ^
+          (std::hash<int>()(k.diarrhea) << 2);
+  }
+};
+struct OtherCtParams {
+  double mean_ct;
+  double sd_ct;
+};
+
+// ---------------------------------------------------------------
+// Build lookup maps from DataFrames (called once per simulate_trial)
+// ---------------------------------------------------------------
+
+std::unordered_map<CAKey, IRParams, CAKeyHash>
+build_ir_map(DataFrame data) {
+  std::unordered_map<CAKey, IRParams, CAKeyHash> m;
+  CharacterVector country_ids   = data["country_id"];
+  CharacterVector agegrps       = data["agegrp"];
+  NumericVector ir_shig         = data["IR_shigella"];
+  NumericVector ir_other        = data["IR_other"];
+  NumericVector vax_ir_shig     = data["vax_IR_shigella"];
+  for (int i = 0; i < country_ids.size(); i++) {
+    CAKey k{as<std::string>(country_ids[i]), as<std::string>(agegrps[i])};
+    m[k] = {ir_shig[i], vax_ir_shig[i], ir_other[i]};
+  }
+  return m;
 }
 
-// ---------------------------------------------------------------
-// Pull incidence rate lambdas for shigella and other diarrhea
-// [[Rcpp::export]]
-NumericVector diarrhea_lambda(DataFrame data, int vax_status, std::string age_group, std::string country) {
+std::unordered_map<CAKey, ScoreParams, CAKeyHash>
+build_score_map(DataFrame data, bool has_vax_col) {
+  std::unordered_map<CAKey, ScoreParams, CAKeyHash> m;
+  CharacterVector country_ids  = data["country_id"];
+  CharacterVector agegrps      = data["agegrp"];
+  NumericVector mean_score     = data["mean_score"];
+  NumericVector sd_score       = data["sd_score"];
+  // other_sev_params score table has no vax_mean_score column
+  NumericVector vax_mean_score = has_vax_col ?
+    NumericVector(data["vax_mean_score"]) : mean_score;
+  for (int i = 0; i < country_ids.size(); i++) {
+    CAKey k{as<std::string>(country_ids[i]), as<std::string>(agegrps[i])};
+    m[k] = {mean_score[i], vax_mean_score[i], sd_score[i]};
+  }
+  return m;
+}
+
+std::unordered_map<CAKey, SubclinParams, CAKeyHash>
+build_subclin_map(DataFrame data) {
+  std::unordered_map<CAKey, SubclinParams, CAKeyHash> m;
+  CharacterVector country_ids  = data["country_id"];
+  CharacterVector agegrps      = data["agegrp"];
+  IntegerVector prev_diar      = data["prev.diarrhea"];
+  NumericVector pred_prob      = data["predicted_prob"];
+  NumericVector vax_pred_prob  = data["vax_predicted_prob"];
+  // initialise all entries so both prev_diarrhea values land in the same struct
+  for (int i = 0; i < country_ids.size(); i++) {
+    CAKey k{as<std::string>(country_ids[i]), as<std::string>(agegrps[i])};
+    auto& entry = m[k];
+    if (prev_diar[i] == 0) {
+      entry.pred_prob_0     = pred_prob[i];
+      entry.vax_pred_prob_0 = vax_pred_prob[i];
+    } else {
+      entry.pred_prob_1     = pred_prob[i];
+      entry.vax_pred_prob_1 = vax_pred_prob[i];
+    }
+  }
+  return m;
+}
+
+std::unordered_map<CAKey, OtherSubParams, CAKeyHash>
+build_other_sub_map(DataFrame data) {
+  std::unordered_map<CAKey, OtherSubParams, CAKeyHash> m;
   CharacterVector country_ids = data["country_id"];
   CharacterVector agegrps     = data["agegrp"];
-  NumericVector ir_shigella     = data["IR_shigella"];
-  NumericVector ir_other        = data["IR_other"];
-  NumericVector vax_ir_shigella = data["vax_IR_shigella"];
-
+  NumericVector pred_prob     = data["predicted_prob"];
   for (int i = 0; i < country_ids.size(); i++) {
-    if (as<std::string>(country_ids[i]) == country &&
-        as<std::string>(agegrps[i])     == age_group) {
-      double ir_shig = (vax_status == 1) ? vax_ir_shigella[i] : ir_shigella[i];
-      return NumericVector::create(Named("ir_shigella") = ir_shig,
-                                   Named("ir_other")    = ir_other[i]);
-    }
+    CAKey k{as<std::string>(country_ids[i]), as<std::string>(agegrps[i])};
+    m[k] = {pred_prob[i]};
   }
-  return NumericVector::create(Named("ir_shigella") = NA_REAL,
-                               Named("ir_other")    = NA_REAL);
+  return m;
 }
 
-// ---------------------------------------------------------------
-// Simulate a severity score from the observed mean/SD table.
-// Vaccinated children use vax_mean_score; unvaccinated use mean_score.
-// Score is rounded and clamped to [1, 12].
-// [[Rcpp::export]]
-double simulate_score(DataFrame score_params, int vax_status,
-                      std::string age_group, std::string country) {
-  CharacterVector country_ids  = score_params["country_id"];
-  CharacterVector agegrps      = score_params["agegrp"];
-  NumericVector mean_score     = score_params["mean_score"];
-  NumericVector sd_score       = score_params["sd_score"];
-  NumericVector vax_mean_score = score_params["vax_mean_score"];
-
-  for (int i = 0; i < country_ids.size(); i++) {
-    if (as<std::string>(country_ids[i]) == country &&
-        as<std::string>(agegrps[i])     == age_group) {
-      double mu = (vax_status == 1) ? vax_mean_score[i] : mean_score[i];
-      double s  = sd_score[i];
-      double raw = R::rnorm(mu, s);
-      return std::round(std::min(std::max(raw, 1.0), 12.0));
-    }
-  }
-  return NA_REAL;
-}
-
-// ---------------------------------------------------------------
-// Helper: build the log-odds for gemsdef or culture from GLM coefs.
-// Coef vector order (matching R glm dummy coding):
-//   [0] Intercept
-//   [1] agegrp=18-24 months   (ref = 12-17 months)
-//   [2] country_id=IN         (ref = BG)
-//   [3] country_id=PE
-//   [4] country_id=PK
-// For gemsdef model an additional term:
-//   [5] score
-// For culture model an additional term:
-//   [5] gemsdef
-// ---------------------------------------------------------------
-double logodds_from_coefs(NumericVector coefs,
-                          std::string age_group,
-                          std::string country,
-                          double extra_predictor) {
-  double lp = coefs[0]; // intercept
-
-  // age group dummy (ref = 12-17 months)
-  if (age_group == "18-24 months") lp += coefs[1];
-
-  // country dummies (ref = BG)
-  if      (country == "IN") lp += coefs[2];
-  else if (country == "PE") lp += coefs[3];
-  else if (country == "PK") lp += coefs[4];
-
-  // continuous predictor (score for gemsdef model; gemsdef for culture model)
-  lp += coefs[5] * extra_predictor;
-
-  return lp;
-}
-
-// ---------------------------------------------------------------
-// Simulate gemsdef (GEMS-defining case) from logistic regression.
-// gems_params is a named list with element "coefs" (NumericVector).
-// [[Rcpp::export]]
-int simulate_gemsdef(List gems_params, double score,
-                     std::string age_group, std::string country) {
-  NumericVector coefs = gems_params["coefs"];
-  double lp = logodds_from_coefs(coefs, age_group, country, score);
-  double p  = 1.0 / (1.0 + std::exp(-lp));
-  return static_cast<int>(R::rbinom(1, p));
-}
-
-// ---------------------------------------------------------------
-// Simulate culture positive (shigella_micro) from logistic regression.
-// culture_params is a named list with element "coefs" (NumericVector).
-// [[Rcpp::export]]
-int simulate_culture(List culture_params, int gemsdef,
-                     std::string age_group, std::string country) {
-  NumericVector coefs = culture_params["coefs"];
-  double lp = logodds_from_coefs(coefs, age_group, country,
-                                 static_cast<double>(gemsdef));
-  double p  = 1.0 / (1.0 + std::exp(-lp));
-  return static_cast<int>(R::rbinom(1, p));
-}
-
-// ---------------------------------------------------------------
-// Simulate other-diarrhea score (no vax effect)
-// [[Rcpp::export]]
-double simulate_other_score(DataFrame score_params,
-                            std::string age_group, std::string country) {
-  CharacterVector country_ids = score_params["country_id"];
-  CharacterVector agegrps     = score_params["agegrp"];
-  NumericVector mean_score    = score_params["mean_score"];
-  NumericVector sd_score      = score_params["sd_score"];
-
-  for (int i = 0; i < country_ids.size(); i++) {
-    if (as<std::string>(country_ids[i]) == country &&
-        as<std::string>(agegrps[i])     == age_group) {
-      double raw = R::rnorm(mean_score[i], sd_score[i]);
-      return std::round(std::min(std::max(raw, 1.0), 12.0));
-    }
-  }
-  return NA_REAL;
-}
-
-// ---------------------------------------------------------------
-// Simulate other-diarrhea gemsdef (no vax effect)
-// [[Rcpp::export]]
-int simulate_other_gemsdef(List gems_params, double score,
-                           std::string age_group, std::string country) {
-  NumericVector coefs = gems_params["coefs"];
-  double lp = logodds_from_coefs(coefs, age_group, country, score);
-  double p  = 1.0 / (1.0 + std::exp(-lp));
-  return static_cast<int>(R::rbinom(1, p));
-}
-
-// ---------------------------------------------------------------
-// Assign Ct value to a shigella infection
-// [[Rcpp::export]]
-double assign_shig_ct(DataFrame data, int vax_status,
-                      std::string age_group, std::string country,
-                      std::string type, std::string severity) {
+std::unordered_map<CtKey, ShigCtParams, CtKeyHash>
+build_shig_ct_map(DataFrame data) {
+  std::unordered_map<CtKey, ShigCtParams, CtKeyHash> m;
   CharacterVector country_ids    = data["country_id"];
   CharacterVector agegrps        = data["agegrp"];
   CharacterVector shigella_types = data["shigella_type"];
@@ -174,88 +177,57 @@ double assign_shig_ct(DataFrame data, int vax_status,
   NumericVector mean_ct          = data["mean_ct"];
   NumericVector sd_ct            = data["sd_ct"];
   NumericVector vax_mean_ct      = data["vax_mean_ct"];
-
   for (int i = 0; i < country_ids.size(); i++) {
-    if (as<std::string>(country_ids[i])    == country    &&
-        as<std::string>(agegrps[i])        == age_group  &&
-        as<std::string>(shigella_types[i]) == type       &&
-        as<std::string>(severities[i])     == severity) {
-      double mu = (vax_status == 1) ? vax_mean_ct[i] : mean_ct[i];
-      return std::max(1.0, std::min(R::rnorm(mu, sd_ct[i]), 34.999));
-    }
+    CtKey k{as<std::string>(country_ids[i]), as<std::string>(agegrps[i]),
+            as<std::string>(shigella_types[i]), as<std::string>(severities[i])};
+    m[k] = {mean_ct[i], vax_mean_ct[i], sd_ct[i]};
   }
-  return NA_REAL;
+  return m;
 }
 
-// ---------------------------------------------------------------
-// Assign Ct value to other pathogen infection
-// [[Rcpp::export]]
-double assign_other_ct(DataFrame data, std::string age_group,
-                       std::string country, int diarrhea) {
-  CharacterVector country_ids  = data["country_id"];
-  CharacterVector agegrps      = data["agegrp"];
-  IntegerVector diarrhea_vec   = data["diarrhea"];
-  NumericVector mean_ct        = data["mean_ct"];
-  NumericVector sd_ct          = data["sd_ct"];
-
-  for (int i = 0; i < country_ids.size(); i++) {
-    if (as<std::string>(country_ids[i]) == country     &&
-        as<std::string>(agegrps[i])     == age_group   &&
-        diarrhea_vec[i]                 == diarrhea) {
-      return std::max(1.0, std::min(R::rnorm(mean_ct[i], sd_ct[i]), 34.999));
-    }
-  }
-  return NA_REAL;
-}
-
-// ---------------------------------------------------------------
-// Probability of detecting subclinical shigella
-// [[Rcpp::export]]
-int shigella_det(DataFrame data, int vax_status, std::string age_group,
-                 std::string country, int prev_diarrhea) {
-  CharacterVector country_ids    = data["country_id"];
-  CharacterVector agegrps        = data["agegrp"];
-  IntegerVector prev_diarrhea_v  = data["prev.diarrhea"];
-  NumericVector vax_pred_prob    = data["vax_predicted_prob"];
-  NumericVector pred_prob        = data["predicted_prob"];
-
-  for (int i = 0; i < country_ids.size(); i++) {
-    if (as<std::string>(country_ids[i]) == country    &&
-        as<std::string>(agegrps[i])     == age_group  &&
-        prev_diarrhea_v[i]              == prev_diarrhea) {
-      double prob = (vax_status == 1) ? vax_pred_prob[i] : pred_prob[i];
-      if (NumericVector::is_na(prob) || prob < 0 || prob > 1) return NA_INTEGER;
-      return static_cast<int>(R::rbinom(1, prob));
-    }
-  }
-  return NA_INTEGER;
-}
-
-// ---------------------------------------------------------------
-// Probability of detecting other subclinical pathogen
-// [[Rcpp::export]]
-int other_det(DataFrame data, std::string age_group, std::string country) {
+std::unordered_map<OtherCtKey, OtherCtParams, OtherCtKeyHash>
+build_other_ct_map(DataFrame data) {
+  std::unordered_map<OtherCtKey, OtherCtParams, OtherCtKeyHash> m;
   CharacterVector country_ids = data["country_id"];
   CharacterVector agegrps     = data["agegrp"];
-  NumericVector pred_prob     = data["predicted_prob"];
-
+  IntegerVector diarrhea_vec  = data["diarrhea"];
+  NumericVector mean_ct       = data["mean_ct"];
+  NumericVector sd_ct         = data["sd_ct"];
   for (int i = 0; i < country_ids.size(); i++) {
-    if (as<std::string>(country_ids[i]) == country   &&
-        as<std::string>(agegrps[i])     == age_group) {
-      double prob = pred_prob[i];
-      if (NumericVector::is_na(prob)) return NA_INTEGER;
-      return static_cast<int>(R::rbinom(1, prob));
-    }
+    OtherCtKey k{as<std::string>(country_ids[i]), as<std::string>(agegrps[i]),
+                 diarrhea_vec[i]};
+    m[k] = {mean_ct[i], sd_ct[i]};
   }
-  return NA_INTEGER;
+  return m;
+}
+
+// ---------------------------------------------------------------
+// Determine whether diarrhea occurs in a given month
+// [[Rcpp::export]]
+int diarrhea_event(double lambda) {
+  return (R::rexp(1.0 / lambda) <= 1.0) ? 1 : 0;
+}
+
+// ---------------------------------------------------------------
+// Helper: build log-odds from GLM coef vector.
+// Coef order: intercept, agegrp=18-24 months, country=IN, country=PE,
+//             country=PK, extra_predictor (score or gemsdef)
+// ---------------------------------------------------------------
+inline double logodds_from_coefs(const NumericVector& coefs,
+                                  const std::string& age_group,
+                                  const std::string& country,
+                                  double extra_predictor) {
+  double lp = coefs[0];
+  if (age_group == "18-24 months") lp += coefs[1];
+  if      (country == "IN") lp += coefs[2];
+  else if (country == "PE") lp += coefs[3];
+  else if (country == "PK") lp += coefs[4];
+  lp += coefs[5] * extra_predictor;
+  return lp;
 }
 
 // ---------------------------------------------------------------
 // Main simulation function
-//
-// sev_params       : R list with $score_params (DataFrame), $gems_params (list),
-//                    $culture_params (list)
-// other_sev_params : R list with $score_params (DataFrame), $gems_params (list)
 // [[Rcpp::export]]
 DataFrame simulate_trial(int n_children, int n_months, CharacterVector countries,
                          DataFrame diarrhea_ir,
@@ -266,35 +238,46 @@ DataFrame simulate_trial(int n_children, int n_months, CharacterVector countries
                          DataFrame shigella_ct,
                          DataFrame other_ct) {
 
-  // Unpack severity parameter objects
-  DataFrame shig_score_params  = as<DataFrame>(sev_params["score_params"]);
-  List      gems_params        = as<List>(sev_params["gems_params"]);
-  List      culture_params     = as<List>(sev_params["culture_params"]);
+  // --- Unpack GLM coef vectors (tiny, just copy once) ---
+  List      gems_params    = as<List>(sev_params["gems_params"]);
+  List      culture_params = as<List>(sev_params["culture_params"]);
+  List      other_gems_p   = as<List>(other_sev_params["gems_params"]);
+  NumericVector gems_coefs    = gems_params["coefs"];
+  NumericVector culture_coefs = culture_params["coefs"];
+  NumericVector other_gems_coefs = other_gems_p["coefs"];
 
-  DataFrame other_score_params = as<DataFrame>(other_sev_params["score_params"]);
-  List      other_gems_params  = as<List>(other_sev_params["gems_params"]);
+  // --- Build all lookup maps once ---
+  auto ir_map        = build_ir_map(diarrhea_ir);
+  auto score_map     = build_score_map(as<DataFrame>(sev_params["score_params"]),
+                                       true);
+  auto other_sc_map  = build_score_map(as<DataFrame>(other_sev_params["score_params"]),
+                                       false);
+  auto subclin_map   = build_subclin_map(shigella_sub);
+  auto other_sub_map = build_other_sub_map(other_sub);
+  auto shig_ct_map   = build_shig_ct_map(shigella_ct);
+  auto other_ct_map  = build_other_ct_map(other_ct);
 
   int n_rows = n_children * n_months * countries.size();
 
-  // Output columns
-  CharacterVector country_id(n_rows);
-  IntegerVector   child(n_rows);
-  IntegerVector   month(n_rows);
-  CharacterVector agegrp(n_rows);
-  IntegerVector   vax(n_rows);
+  // --- Allocate output vectors ---
+  CharacterVector country_id_out(n_rows);
+  IntegerVector   child_out(n_rows);
+  IntegerVector   month_out(n_rows);
+  CharacterVector agegrp_out(n_rows);
+  IntegerVector   vax_out(n_rows);
   IntegerVector   shigella_diarrhea(n_rows);
   IntegerVector   other_diarrhea(n_rows);
   IntegerVector   shigella_score(n_rows);
   IntegerVector   shigella_gemsmsd(n_rows);
-  IntegerVector   shigella_culture(n_rows);     // NEW
+  IntegerVector   shigella_culture(n_rows);
   CharacterVector shigella_any_severity(n_rows);
   IntegerVector   other_score(n_rows);
   IntegerVector   other_gemsmsd(n_rows);
   CharacterVector other_any_severity(n_rows);
   IntegerVector   shigella_subclin(n_rows);
-  DoubleVector    shig_ct(n_rows);
+  DoubleVector    shig_ct_out(n_rows);
   IntegerVector   other_inf(n_rows);
-  DoubleVector    oth_ct(n_rows);
+  DoubleVector    oth_ct_out(n_rows);
 
   int index = 0;
 
@@ -302,36 +285,40 @@ DataFrame simulate_trial(int n_children, int n_months, CharacterVector countries
     std::string country = as<std::string>(countries[c]);
 
     for (int ch = 1; ch <= n_children; ch++) {
-      int vax_status = R::rbinom(1, 0.5);
+      int vax_status = static_cast<int>(R::rbinom(1, 0.5));
 
       for (int m = 1; m <= n_months; m++) {
 
-        if (index >= n_rows)
-          Rcpp::stop("Index out of bounds: " + std::to_string(index));
+        std::string ag = (m <= 6) ? "12-17 months" : "18-24 months";
 
-        country_id[index] = country;
-        child[index]      = ch;
-        month[index]      = m;
-        agegrp[index]     = (m <= 6) ? "12-17 months" : "18-24 months";
-        vax[index]        = vax_status;
+        country_id_out[index] = country;
+        child_out[index]      = ch;
+        month_out[index]      = m;
+        agegrp_out[index]     = ag;
+        vax_out[index]        = vax_status;
 
-        std::string ag = as<std::string>(agegrp[index]);
-
-        // --- Diarrhea events ---
-        NumericVector lambdas    = diarrhea_lambda(diarrhea_ir, vax_status, ag, country);
-        shigella_diarrhea[index] = diarrhea_event(lambdas[0]);
-        other_diarrhea[index]    = diarrhea_event(lambdas[1]);
+        // --- Diarrhea events (map lookup, O(1)) ---
+        const auto& ir = ir_map.at({country, ag});
+        double ir_shig = (vax_status == 1) ? ir.vax_ir_shigella : ir.ir_shigella;
+        shigella_diarrhea[index] = diarrhea_event(ir_shig);
+        other_diarrhea[index]    = diarrhea_event(ir.ir_other);
 
         // --- Shigella severity chain: score -> gemsdef -> culture ---
         if (shigella_diarrhea[index] == 1) {
-          double s_score = simulate_score(shig_score_params, vax_status, ag, country);
-          shigella_score[index]   = static_cast<int>(s_score);
+          const auto& sp = score_map.at({country, ag});
+          double mu  = (vax_status == 1) ? sp.vax_mean_score : sp.mean_score;
+          double s_score = std::round(
+            std::min(std::max(R::rnorm(mu, sp.sd_score), 1.0), 12.0));
+          shigella_score[index] = static_cast<int>(s_score);
 
-          int s_gems = simulate_gemsdef(gems_params, s_score, ag, country);
+          double lp_gems = logodds_from_coefs(gems_coefs, ag, country, s_score);
+          int s_gems = static_cast<int>(R::rbinom(1, 1.0 / (1.0 + std::exp(-lp_gems))));
           shigella_gemsmsd[index] = s_gems;
 
-          int s_culture = simulate_culture(culture_params, s_gems, ag, country);
-          shigella_culture[index] = s_culture;
+          double lp_cult = logodds_from_coefs(culture_coefs, ag, country,
+                                              static_cast<double>(s_gems));
+          shigella_culture[index] = static_cast<int>(
+            R::rbinom(1, 1.0 / (1.0 + std::exp(-lp_cult))));
 
           shigella_any_severity[index] =
             (s_score >= 6 || s_gems == 1) ? "Severe" : "Mild";
@@ -342,12 +329,15 @@ DataFrame simulate_trial(int n_children, int n_months, CharacterVector countries
           shigella_any_severity[index] = NA_STRING;
         }
 
-        // --- Other diarrhea severity: score -> gemsdef (no culture) ---
+        // --- Other diarrhea severity ---
         if (other_diarrhea[index] == 1) {
-          double o_score = simulate_other_score(other_score_params, ag, country);
-          other_score[index]   = static_cast<int>(o_score);
+          const auto& op = other_sc_map.at({country, ag});
+          double o_score = std::round(
+            std::min(std::max(R::rnorm(op.mean_score, op.sd_score), 1.0), 12.0));
+          other_score[index] = static_cast<int>(o_score);
 
-          int o_gems = simulate_other_gemsdef(other_gems_params, o_score, ag, country);
+          double lp_og = logodds_from_coefs(other_gems_coefs, ag, country, o_score);
+          int o_gems = static_cast<int>(R::rbinom(1, 1.0 / (1.0 + std::exp(-lp_og))));
           other_gemsmsd[index] = o_gems;
 
           other_any_severity[index] =
@@ -358,35 +348,51 @@ DataFrame simulate_trial(int n_children, int n_months, CharacterVector countries
           other_any_severity[index] = NA_STRING;
         }
 
-        // --- Subclinical shigella detection ---
-        int prev_diarrhea = 0;
-        if (m > 1 && !IntegerVector::is_na(shigella_diarrhea[index - 1]) &&
-            shigella_diarrhea[index - 1] == 1) {
-          prev_diarrhea = 1;
-        }
-        int detected = shigella_det(shigella_sub, vax_status, ag, country, prev_diarrhea);
-        shigella_subclin[index] = IntegerVector::is_na(detected) ? 0 : detected;
+        // --- Subclinical shigella ---
+        int prev_diarrhea = (m > 1 &&
+          !IntegerVector::is_na(shigella_diarrhea[index - 1]) &&
+          shigella_diarrhea[index - 1] == 1) ? 1 : 0;
+
+        const auto& sc = subclin_map.at({country, ag});
+        double sc_prob = (vax_status == 1) ?
+          (prev_diarrhea == 1 ? sc.vax_pred_prob_1 : sc.vax_pred_prob_0) :
+          (prev_diarrhea == 1 ? sc.pred_prob_1     : sc.pred_prob_0);
+        shigella_subclin[index] = (NumericVector::is_na(sc_prob) || sc_prob < 0 ||
+                                    sc_prob > 1) ? 0 :
+                                    static_cast<int>(R::rbinom(1, sc_prob));
 
         // --- Shigella Ct ---
-        shig_ct[index] = NA_REAL;
+        shig_ct_out[index] = NA_REAL;
         if (shigella_diarrhea[index] == 1 &&
             !CharacterVector::is_na(shigella_any_severity[index])) {
-          shig_ct[index] = assign_shig_ct(
-            shigella_ct, vax_status, ag, country,
-            "Diarrhea", as<std::string>(shigella_any_severity[index]));
-        } else if (!IntegerVector::is_na(shigella_subclin[index]) &&
-                   shigella_subclin[index] == 1) {
-          shig_ct[index] = assign_shig_ct(
-            shigella_ct, vax_status, ag, country,
-            "Subclinical", "Subclinical");
+          std::string sev_str = as<std::string>(shigella_any_severity[index]);
+          auto it = shig_ct_map.find({country, ag, "Diarrhea", sev_str});
+          if (it != shig_ct_map.end()) {
+            double mu_ct = (vax_status == 1) ? it->second.vax_mean_ct : it->second.mean_ct;
+            shig_ct_out[index] = std::max(1.0,
+              std::min(R::rnorm(mu_ct, it->second.sd_ct), 34.999));
+          }
+        } else if (shigella_subclin[index] == 1) {
+          auto it = shig_ct_map.find({country, ag, "Subclinical", "Subclinical"});
+          if (it != shig_ct_map.end()) {
+            double mu_ct = (vax_status == 1) ? it->second.vax_mean_ct : it->second.mean_ct;
+            shig_ct_out[index] = std::max(1.0,
+              std::min(R::rnorm(mu_ct, it->second.sd_ct), 34.999));
+          }
         }
 
         // --- Other pathogen detection and Ct ---
-        other_inf[index] = other_det(other_sub, ag, country);
-        oth_ct[index]    = NA_REAL;
+        const auto& os = other_sub_map.at({country, ag});
+        other_inf[index] = NumericVector::is_na(os.pred_prob) ? NA_INTEGER :
+                           static_cast<int>(R::rbinom(1, os.pred_prob));
+        oth_ct_out[index] = NA_REAL;
         if (!IntegerVector::is_na(other_inf[index]) && other_inf[index] == 1 &&
             !IntegerVector::is_na(other_diarrhea[index])) {
-          oth_ct[index] = assign_other_ct(other_ct, ag, country, other_diarrhea[index]);
+          auto it = other_ct_map.find({country, ag, other_diarrhea[index]});
+          if (it != other_ct_map.end()) {
+            oth_ct_out[index] = std::max(1.0,
+              std::min(R::rnorm(it->second.mean_ct, it->second.sd_ct), 34.999));
+          }
         }
 
         index++;
@@ -395,11 +401,11 @@ DataFrame simulate_trial(int n_children, int n_months, CharacterVector countries
   }
 
   return DataFrame::create(
-    Named("country_id")            = country_id,
-    Named("child")                 = child,
-    Named("month")                 = month,
-    Named("agegrp")                = agegrp,
-    Named("vax")                   = vax,
+    Named("country_id")            = country_id_out,
+    Named("child")                 = child_out,
+    Named("month")                 = month_out,
+    Named("agegrp")                = agegrp_out,
+    Named("vax")                   = vax_out,
     Named("shigella_diarrhea")     = shigella_diarrhea,
     Named("other_diarrhea")        = other_diarrhea,
     Named("shigella_score")        = shigella_score,
@@ -410,8 +416,8 @@ DataFrame simulate_trial(int n_children, int n_months, CharacterVector countries
     Named("other_gemsmsd")         = other_gemsmsd,
     Named("other_any_severity")    = other_any_severity,
     Named("shigella_sub")          = shigella_subclin,
-    Named("shigella_ct")           = shig_ct,
+    Named("shigella_ct")           = shig_ct_out,
     Named("other_inf")             = other_inf,
-    Named("other_ct")              = oth_ct
+    Named("other_ct")              = oth_ct_out
   );
 }
