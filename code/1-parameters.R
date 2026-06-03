@@ -15,41 +15,57 @@ diarrhea_ir <- readRDS(here::here("sim param data","diarrhea_incidence.RDS"))
 shigella_sub <- readRDS(here::here("sim param data","shigella_subclinical_prob.RDS"))
 ## Probability of other pathogen infection per child month
 other_sub <- readRDS(here::here("sim param data","other_subclinical_prob.RDS"))
-## Mean and SD of severity score for shigella and other diarrhea
-severity <- readRDS(here::here("sim param data","severity.RDS"))
-## Mean and SD of CT for shigella diarrhea and subclincial infections
+## Shigella severity: score mean/SD table + GLM coefs for gemsdef and culture
+sev_params <- readRDS(here::here("sim param data","shigella_severity.RDS"))
+## Other diarrhea severity: score mean/SD table + GLM coefs for gemsdef
+other_sev_params <- readRDS(here::here("sim param data","other_severity.RDS"))
+## Mean and SD of CT for shigella diarrhea and subclinical infections
 shigella_ct <- readRDS(here::here("sim param data","shigella_ct.RDS"))
 ## Mean and SD of CT for other infections 
 other_ct <- readRDS(here::here("sim param data","other_ct.RDS"))
 
 # Vaccine efficacy assumptions ----
 ve_infection <- 0.10  # 10% VE against infection
-ve_disease <- 0.40  # 40% VE against disease
-ve_severity <- 0.15
-ve_ct <- 0.10  # reduction in pathogen quantity among breakthrough cases
+ve_disease   <- 0.40  # 40% VE against disease
+ve_severity  <- 0.15  # 15% VE against severity (shifts mean score down)
+ve_ct        <- 0.10  # reduction in pathogen quantity among breakthrough cases
 
 f.param <- function(ve_infection,
                     ve_disease,
                     ve_severity,
                     ve_ct) {
-  diarrhea_ir <- diarrhea_ir %>% 
-    mutate(vax_IR_shigella = IR_shigella * (1-ve_disease))
-  shigella_sub <- shigella_sub %>% 
-    left_join(diarrhea_ir,by=c("country_id","agegrp")) %>% 
-    mutate(vax_predicted_prob = (predicted_prob + (IR_shigella - vax_IR_shigella)) * (1-ve_infection))
-  severity <- severity %>% 
-    mutate(vax_mean_sev = ifelse(type == "Shigella",
-                                 mean_sev * (1-ve_severity),
-                                 mean_sev),
-           vax_p_gems = ifelse(type == "Shigella",
-                               p_gems * (1-ve_severity),
-                               p_gems))
-  shigella_ct <- shigella_ct %>% 
-    mutate(vax_mean_ct = mean_ct * (1+ve_ct)) %>% # does this make sense???
-    mutate(vax_mean_ct = ifelse(vax_mean_ct > 35, 34.9,vax_mean_ct))
   
-  return(list(diarrhea_ir=diarrhea_ir,
-         shigella_sub=shigella_sub,
-         severity=severity,
-         shigella_ct=shigella_ct))
+  # Diarrhea incidence: apply VE against disease to shigella IR
+  diarrhea_ir_out <- diarrhea_ir %>% 
+    mutate(vax_IR_shigella = IR_shigella * (1 - ve_disease))
+  
+  # Subclinical probability: apply VE against infection
+  shigella_sub_out <- shigella_sub %>% 
+    left_join(diarrhea_ir_out, by = c("country_id", "agegrp")) %>% 
+    mutate(vax_predicted_prob = (predicted_prob + (IR_shigella - vax_IR_shigella)) * (1 - ve_infection))
+  
+  # Shigella severity: shift mean score down by ve_severity for vaccinated
+  # gemsdef and culture GLM coefs are unchanged — VE on severity operates
+  # through the lower simulated score feeding into the gemsdef GLM
+  score_params_out <- sev_params$score_params %>% 
+    mutate(vax_mean_score = mean_score * (1 - ve_severity))
+  
+  sev_params_out <- sev_params
+  sev_params_out$score_params <- score_params_out
+  
+  # Other severity: same shift for other diarrhea score (no vax effect assumed)
+  other_sev_params_out <- other_sev_params  # no VE applied to other diarrhea
+  
+  # Shigella Ct: vaccinated cases have higher (weaker) Ct values
+  shigella_ct_out <- shigella_ct %>% 
+    mutate(vax_mean_ct = mean_ct * (1 + ve_ct)) %>%
+    mutate(vax_mean_ct = ifelse(vax_mean_ct > 35, 34.9, vax_mean_ct))
+  
+  return(list(
+    diarrhea_ir      = diarrhea_ir_out,
+    shigella_sub     = shigella_sub_out,
+    sev_params       = sev_params_out,
+    other_sev_params = other_sev_params_out,
+    shigella_ct      = shigella_ct_out
+  ))
 }
