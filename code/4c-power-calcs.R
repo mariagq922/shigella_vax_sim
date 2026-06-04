@@ -31,8 +31,8 @@ obs.risk <- readRDS(here::here("clean data", "risk_results3.RDS")) %>%
 risk_cells <- obs.risk %>%
   group_by(country_id, endpoint, severity, scenario) %>%
   summarise(
-    p1 = mean[vax == "Placebo"],
-    p2 = mean[vax == "Vaccine"],
+    p1 = mean[vax == 0], # placebo
+    p2 = mean[vax == 1], # vaccine
     .groups = "drop"
   )
 
