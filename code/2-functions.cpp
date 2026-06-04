@@ -209,20 +209,37 @@ int diarrhea_event(double lambda) {
 }
 
 // ---------------------------------------------------------------
-// Helper: build log-odds from GLM coef vector.
-// Coef order: intercept, agegrp=18-24 months, country=IN, country=PE,
-//             country=PK, extra_predictor (score or gemsdef)
+// Helper: build log-odds from a named GLM coef vector.
+// Uses named lookup so it is robust to any number of coefficients
+// and any reference level ordering.
+// extra_name  : name of the continuous predictor coefficient
+//               ("score" for gemsdef model, "gemsdef" for culture model)
 // ---------------------------------------------------------------
 inline double logodds_from_coefs(const NumericVector& coefs,
+                                  const CharacterVector& coef_names,
                                   const std::string& age_group,
                                   const std::string& country,
+                                  const std::string& extra_name,
                                   double extra_predictor) {
-  double lp = coefs[0];
-  if (age_group == "18-24 months") lp += coefs[1];
-  if      (country == "IN") lp += coefs[2];
-  else if (country == "PE") lp += coefs[3];
-  else if (country == "PK") lp += coefs[4];
-  lp += coefs[5] * extra_predictor;
+
+  // Build a name->index map (coef vectors are tiny, ~12 elements)
+  std::unordered_map<std::string, int> idx;
+  for (int i = 0; i < coef_names.size(); i++)
+    idx[as<std::string>(coef_names[i])] = i;
+
+  double lp = coefs[idx.at("(Intercept)")];
+
+  // Age group dummy (add if present and matches current age group)
+  std::string age_key = "agegrp" + age_group;
+  if (idx.count(age_key)) lp += coefs[idx.at(age_key)];
+
+  // Country dummy (add if present and matches current country)
+  std::string country_key = "country_id" + country;
+  if (idx.count(country_key)) lp += coefs[idx.at(country_key)];
+
+  // Continuous predictor
+  if (idx.count(extra_name)) lp += coefs[idx.at(extra_name)] * extra_predictor;
+
   return lp;
 }
 
@@ -238,13 +255,20 @@ DataFrame simulate_trial(int n_children, int n_months, CharacterVector countries
                          DataFrame shigella_ct,
                          DataFrame other_ct) {
 
-  // --- Unpack GLM coef vectors (tiny, just copy once) ---
+  // --- Unpack GLM coef vectors and their names (tiny, just copy once) ---
   List      gems_params    = as<List>(sev_params["gems_params"]);
   List      culture_params = as<List>(sev_params["culture_params"]);
   List      other_gems_p   = as<List>(other_sev_params["gems_params"]);
-  NumericVector gems_coefs    = gems_params["coefs"];
-  NumericVector culture_coefs = culture_params["coefs"];
+  NumericVector gems_coefs       = gems_params["coefs"];
+  NumericVector culture_coefs    = culture_params["coefs"];
   NumericVector other_gems_coefs = other_gems_p["coefs"];
+  // Named vectors: extract names for robust positional lookup
+  CharacterVector gems_names       = as<CharacterVector>(
+    as<NumericVector>(gems_params["coefs"]).attr("names"));
+  CharacterVector culture_names    = as<CharacterVector>(
+    as<NumericVector>(culture_params["coefs"]).attr("names"));
+  CharacterVector other_gems_names = as<CharacterVector>(
+    as<NumericVector>(other_gems_p["coefs"]).attr("names"));
 
   // --- Build all lookup maps once ---
   auto ir_map        = build_ir_map(diarrhea_ir);
@@ -311,12 +335,12 @@ DataFrame simulate_trial(int n_children, int n_months, CharacterVector countries
             std::min(std::max(R::rnorm(mu, sp.sd_score), 1.0), 12.0));
           shigella_score[index] = static_cast<int>(s_score);
 
-          double lp_gems = logodds_from_coefs(gems_coefs, ag, country, s_score);
+          double lp_gems = logodds_from_coefs(gems_coefs, gems_names, ag, country, "score", s_score);
           int s_gems = static_cast<int>(R::rbinom(1, 1.0 / (1.0 + std::exp(-lp_gems))));
           shigella_gemsmsd[index] = s_gems;
 
-          double lp_cult = logodds_from_coefs(culture_coefs, ag, country,
-                                              static_cast<double>(s_gems));
+          double lp_cult = logodds_from_coefs(culture_coefs, culture_names, ag, country,
+                                              "gemsdef", static_cast<double>(s_gems));
           shigella_culture[index] = static_cast<int>(
             R::rbinom(1, 1.0 / (1.0 + std::exp(-lp_cult))));
 
@@ -336,7 +360,7 @@ DataFrame simulate_trial(int n_children, int n_months, CharacterVector countries
             std::min(std::max(R::rnorm(op.mean_score, op.sd_score), 1.0), 12.0));
           other_score[index] = static_cast<int>(o_score);
 
-          double lp_og = logodds_from_coefs(other_gems_coefs, ag, country, o_score);
+          double lp_og = logodds_from_coefs(other_gems_coefs, other_gems_names, ag, country, "score", o_score);
           int o_gems = static_cast<int>(R::rbinom(1, 1.0 / (1.0 + std::exp(-lp_og))));
           other_gemsmsd[index] = o_gems;
 
