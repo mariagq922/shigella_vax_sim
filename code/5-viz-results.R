@@ -279,6 +279,7 @@ bias.sample <- ve_main |>
   left_join(sample.df %>% 
               filter(scenario == "Main"), 
             by = c("country_id","endpoint","severity","scenario")) |>
+ filter(!(endpoint %in% c("Endpoint 2A:\nShigella Ct<28.8", "Endpoint 4A:\nShigella Ct<28.8 +\nno other pathogen Ct<30"))) |> 
   mutate(endpoint = factor(endpoint,
                            levels = c("Endpoint 1:\nAny Shigella",
                                       "Endpoint 2A:\nShigella Ct<28.8",
@@ -295,7 +296,7 @@ bias.sample <- ve_main |>
                                       "Endpoint 4B: Shigella Ct<30.4 + no other pathogen Ct<30",
                                       "Endpoint Culture: Culture positive")))
 
-ggplot(data = bias.sample, aes(x = ntotal,y = mean, shape = endpoint,color = country_id))+
+ggplot(data = bias.sample, aes(x = ntotal,y = mean, shape = country_id,color = endpoint))+
   geom_hline(yintercept = 0, linetype = "dashed", color = "grey", size = 0.8) +
   geom_point()+
   geom_errorbar(aes(ymin = lower, ymax = upper), 
@@ -304,9 +305,9 @@ ggplot(data = bias.sample, aes(x = ntotal,y = mean, shape = endpoint,color = cou
   facet_wrap(vars(severity),ncol = 1)+
   theme_linedraw() +  
   labs(x = "Sample size", y = "Bias in observed VE", 
-       shape = "Endpoint", color = "Country") +
+       shape = "Country", color = "Endpoint") +
   scale_y_continuous(labels = percent_format(scale = 100)) + 
-  scale_color_brewer(palette = "Dark2") +  
+  scale_color_brewer(palette = "Set1") +  
   theme_linedraw() + 
   theme(legend.position = "right",
         strip.background = element_rect(fill = "white"),
