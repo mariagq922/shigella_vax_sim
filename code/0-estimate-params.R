@@ -291,13 +291,13 @@ ct.dist <- pred_df %>%
 # Display results
 ct.dist
 
-# saveRDS(ct.dist %>%
-#           filter(country_id %in% countries,
-#                  agegrp %in% agegroups) %>%
-#           mutate(shigella_type = ifelse(severity == "Subclinical",
-#                                         "Subclinical","Diarrhea")) %>% 
-#           select(country_id,agegrp,shigella_type,severity,mean_ct,sd_ct,n),
-#         here::here("sim param data","shigella_ct.RDS"))
+saveRDS(ct.dist %>%
+          filter(country_id %in% countries,
+                 agegrp %in% agegroups) %>%
+          mutate(shigella_type = ifelse(severity == "Subclinical",
+                                        "Subclinical","Diarrhea")) %>% 
+          select(country_id,agegrp,shigella_type,severity,mean_ct,sd_ct,n),
+        here::here("sim param data","shigella_ct.RDS"))
 
 # Other Ct distribution ----
 
@@ -371,11 +371,11 @@ ct_estimates <- other.ct.dist %>%
 # View results
 ct_estimates
 
-# saveRDS(ct_estimates %>%
-#           filter(country_id %in% countries,
-#                  agegrp %in% agegroups) %>%
-#           select(country_id,agegrp,diarrhea,mean_ct,sd_ct,n),
-#         here::here("sim param data","other_ct.RDS"))
+saveRDS(ct_estimates %>%
+          filter(country_id %in% countries,
+                 agegrp %in% agegroups) %>%
+          select(country_id,agegrp,diarrhea,mean_ct,sd_ct,n),
+        here::here("sim param data","other_ct.RDS"))
 
 
 
