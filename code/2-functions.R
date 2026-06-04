@@ -20,18 +20,16 @@ simulate_score <- function(score_params, vax_status, age_group, country) {
 }
 
 # simulate gemsdef from logistic regression GLM coefs
-# coef order: intercept, agegrp=18-24 months, country=IN, country=PE, country=PK, score
 simulate_gemsdef <- function(gems_params, score, age_group, country) {
   lp <- logodds_from_coefs(gems_params$coefs, age_group, country,
-                            extra_predictor = score)
+                            extra_name = "score", extra_predictor = score)
   rbinom(1, 1, plogis(lp))
 }
 
 # simulate culture positive from logistic regression GLM coefs
-# coef order: intercept, agegrp=18-24 months, country=IN, country=PE, country=PK, gemsdef
 simulate_culture <- function(culture_params, gemsdef, age_group, country) {
   lp <- logodds_from_coefs(culture_params$coefs, age_group, country,
-                            extra_predictor = gemsdef)
+                            extra_name = "gemsdef", extra_predictor = gemsdef)
   rbinom(1, 1, plogis(lp))
 }
 
@@ -45,20 +43,29 @@ simulate_other_score <- function(score_params, age_group, country) {
 # simulate other-diarrhea gemsdef (no vax effect)
 simulate_other_gemsdef <- function(gems_params, score, age_group, country) {
   lp <- logodds_from_coefs(gems_params$coefs, age_group, country,
-                            extra_predictor = score)
+                            extra_name = "score", extra_predictor = score)
   rbinom(1, 1, plogis(lp))
 }
 
-# shared helper: build log-odds from GLM coef vector
-# ref levels: agegrp = 12-17 months, country = BG
-logodds_from_coefs <- function(coefs, age_group, country, extra_predictor) {
+# shared helper: build log-odds from a named GLM coef vector.
+# Looks up all terms by name so it is robust to any number of coefficients,
+# any reference level, and any coefficient ordering.
+# extra_name: name of the continuous predictor ("score" or "gemsdef")
+logodds_from_coefs <- function(coefs, age_group, country,
+                                extra_name, extra_predictor) {
   lp <- coefs["(Intercept)"]
-  if (age_group == "18-24 months")  lp <- lp + coefs["agegrp18-24 months"]
-  if (country   == "IN")            lp <- lp + coefs["country_idIN"]
-  if (country   == "PE")            lp <- lp + coefs["country_idPE"]
-  if (country   == "PK")            lp <- lp + coefs["country_idPK"]
-  # last coef is either "score" or "gemsdef" depending on the model
-  lp <- lp + coefs[length(coefs)] * extra_predictor
+
+  # age group dummy — construct key from value, add only if present in model
+  age_key <- paste0("agegrp", age_group)
+  if (age_key %in% names(coefs)) lp <- lp + coefs[age_key]
+
+  # country dummy — construct key from value, add only if present in model
+  country_key <- paste0("country_id", country)
+  if (country_key %in% names(coefs)) lp <- lp + coefs[country_key]
+
+  # continuous predictor — looked up by explicit name, not position
+  lp <- lp + coefs[extra_name] * extra_predictor
+
   unname(lp)
 }
 
