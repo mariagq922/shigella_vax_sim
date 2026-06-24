@@ -29,8 +29,138 @@ other_ct <- readRDS(here::here("sim param data","other_ct.RDS"))
 # Vaccine efficacy assumptions ----
 ve_infection <- 0.10  # 10% VE against infection
 ve_disease   <- 0.40  # 40% VE against disease
-ve_severity  <- 0.15  # 15% VE against severity (shifts mean score down)
+ve_severity  <- 0.60  # target VE against GEMS MSD (severe) disease, achieved
+                       # via a severity-dependent score shrinkage calibrated below
 ve_ct        <- 0.10  # reduction in pathogen quantity among breakthrough cases
+
+# ---------------------------------------------------------------
+# Severity-dependent VE on score
+#
+# Rather than shifting the mean of the whole score distribution uniformly,
+# the vaccine's effect on severity scales linearly with how severe the score
+# would have been: no effect at score = 1, maximal effect (ve_max) at
+# score = 12. This is applied AFTER the score is drawn (the shrinkage factor
+# depends on the realized draw), not before, so there is no vax_mean_score
+# lookup anymore — vax_status is decided downstream of the random draw.
+#
+#   ve_at_score(s) = ve_max * (s - 1) / 11
+#   vax_score      = round(clamp(s * (1 - ve_at_score(s)), 1, 12))
+#
+# ve_max is NOT the same as the target VE against GEMS MSD (ve_severity)
+# because the score -> P(gemsdef) relationship is a nonlinear logistic
+# function. We calibrate ve_max numerically so that the resulting VE against
+# GEMS MSD, averaged across country/agegrp cells weighted by Shigella
+# diarrhea incidence, equals the target ve_severity.
+# ---------------------------------------------------------------
+
+# Apply the linear severity-dependent shrinkage to a vector of scores
+shrink_score <- function(score, ve_max) {
+  ve_at_score <- ve_max * (score - 1) / 11
+  round(pmin(pmax(score * (1 - ve_at_score), 1), 12))
+}
+
+# Simulate the score -> shrink -> gemsdef chain (vectorized, no full trial
+# needed) to estimate VE against GEMS MSD for a candidate ve_max, for one
+# country/agegrp cell.
+simulate_gems_ve_cell <- function(ve_max, mean_score, sd_score,
+                                  gems_coefs, age_group, country,
+                                  n_draws = 200000) {
+
+  unvax_score <- round(pmin(pmax(rnorm(n_draws, mean_score, sd_score), 1), 12))
+  vax_score   <- shrink_score(unvax_score, ve_max)
+
+  lp_unvax <- coef_lp(gems_coefs, age_group, country, unvax_score)
+  lp_vax   <- coef_lp(gems_coefs, age_group, country, vax_score)
+
+  p_unvax <- mean(rbinom(n_draws, 1, plogis(lp_unvax)))
+  p_vax   <- mean(rbinom(n_draws, 1, plogis(lp_vax)))
+
+  list(p_unvax = p_unvax, p_vax = p_vax)
+}
+
+# Named-coefficient log-odds helper (mirrors logodds_from_coefs in
+# 2-functions.R / 2-functions.cpp — kept identical so calibration matches
+# what the simulation will actually do)
+coef_lp <- function(coefs, age_group, country, score) {
+  lp <- coefs["(Intercept)"]
+  age_key <- paste0("agegrp", age_group)
+  if (age_key %in% names(coefs)) lp <- lp + coefs[age_key]
+  country_key <- paste0("country_id", country)
+  if (country_key %in% names(coefs)) lp <- lp + coefs[country_key]
+  lp <- lp + coefs["score"] * score
+  unname(lp)
+}
+
+# Calibrate ve_max so that the incidence-weighted average VE against GEMS
+# MSD across all country x agegrp cells equals the target ve_severity.
+calibrate_ve_max <- function(target_ve_severity, score_params, gems_coefs,
+                             diarrhea_ir, n_draws = 200000) {
+
+  weights <- score_params %>%
+    left_join(diarrhea_ir, by = c("country_id", "agegrp")) %>%
+    mutate(weight = IR_shigella / sum(IR_shigella))
+
+  ve_objective <- function(ve_max) {
+    cell_results <- weights %>%
+      rowwise() %>%
+      mutate(
+        res     = list(simulate_gems_ve_cell(ve_max, mean_score, sd_score,
+                                             gems_coefs, agegrp,
+                                             as.character(country_id), n_draws)),
+        p_unvax = res$p_unvax,
+        p_vax   = res$p_vax
+      ) %>%
+      ungroup()
+
+    weighted_p_unvax <- sum(cell_results$p_unvax * cell_results$weight)
+    weighted_p_vax   <- sum(cell_results$p_vax   * cell_results$weight)
+    achieved_ve      <- 1 - (weighted_p_vax / weighted_p_unvax)
+
+    achieved_ve - target_ve_severity
+  }
+
+  uniroot(ve_objective, interval = c(0, 0.999), tol = 0.005)$root
+}
+
+# ---------------------------------------------------------------
+# Cache for calibrated ve_max values, keyed by target ve_severity.
+#
+# calibrate_ve_max() involves Monte Carlo draws (rnorm/rbinom with no fixed
+# seed) inside uniroot()'s root-finding, so two independent calls with the
+# same target_ve_severity will converge to slightly different ve_max values
+# due to sampling noise. Scenarios that share the same ve_severity target
+# (e.g. "Main", "VE.inf0.0", "VE.dis0.3", etc. all use ve_severity = 0.60)
+# should use an IDENTICAL ve_max so that comparisons across those scenarios
+# isolate the effect of the parameter that actually differs between them.
+# Caching by ve_severity guarantees this and also avoids re-running the
+# (relatively expensive) calibration search for repeated targets.
+# ---------------------------------------------------------------
+.ve_max_cache <- new.env(parent = emptyenv())
+
+get_calibrated_ve_max <- function(ve_severity, score_params, gems_coefs,
+                                  diarrhea_ir, n_draws = 200000) {
+  cache_key <- as.character(ve_severity)
+
+  if (!exists(cache_key, envir = .ve_max_cache, inherits = FALSE)) {
+    message(sprintf("Calibrating ve_max for target VE against GEMS MSD = %.2f...",
+                    ve_severity))
+    calibrated <- calibrate_ve_max(
+      target_ve_severity = ve_severity,
+      score_params        = score_params,
+      gems_coefs          = gems_coefs,
+      diarrhea_ir         = diarrhea_ir,
+      n_draws             = n_draws
+    )
+    assign(cache_key, calibrated, envir = .ve_max_cache)
+    message(sprintf("  -> calibrated ve_max = %.4f (cached for ve_severity = %s)",
+                    calibrated, cache_key))
+  } else {
+    message(sprintf("Using cached ve_max for ve_severity = %s -> ve_max = %.4f",
+                    cache_key, get(cache_key, envir = .ve_max_cache)))
+  }
+
+  get(cache_key, envir = .ve_max_cache, inherits = FALSE)
+}
 
 f.param <- function(ve_infection,
                     ve_disease,
@@ -51,17 +181,23 @@ f.param <- function(ve_infection,
   # not the vaccine's effect on acquiring infection
   shigella_sub_culture_out <- shigella_sub_culture
   
-  # Shigella severity: shift mean score down by ve_severity for vaccinated
-  # gemsdef and culture GLM coefs are unchanged — VE on severity operates
-  # through the lower simulated score feeding into the gemsdef GLM
-  score_params_out <- sev_params$score_params %>% 
-    mutate(vax_mean_score = mean_score * (1 - ve_severity))
+  # Shigella severity: calibrate the linear severity-dependent shrinkage
+  # parameter (ve_max) so the resulting VE against GEMS MSD equals
+  # ve_severity. The score draw itself is unaffected by vax status —
+  # shrinkage is applied post-draw inside simulate_trial. Cached so that
+  # scenarios sharing the same ve_severity target get an identical ve_max.
+  ve_max_calibrated <- get_calibrated_ve_max(
+    ve_severity   = ve_severity,
+    score_params  = sev_params$score_params,
+    gems_coefs    = sev_params$gems_params$coefs,
+    diarrhea_ir   = diarrhea_ir
+  )
   
   sev_params_out <- sev_params
-  sev_params_out$score_params <- score_params_out
+  sev_params_out$ve_max <- ve_max_calibrated
   
-  # Other severity: same shift for other diarrhea score (no vax effect assumed)
-  other_sev_params_out <- other_sev_params  # no VE applied to other diarrhea
+  # Other severity: no vax effect assumed
+  other_sev_params_out <- other_sev_params
   
   # Shigella Ct: vaccinated cases have higher (weaker) Ct values
   shigella_ct_out <- shigella_ct %>% 

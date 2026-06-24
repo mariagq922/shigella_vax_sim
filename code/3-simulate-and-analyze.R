@@ -26,15 +26,15 @@ message(sprintf("Settings: %d sims x %d children, chunk size %d.\n",
 # VE scenario definitions
 # ---------------------------------------------------------------
 ve_params_list <- list(
-  list(ve_infection = 0.10, ve_disease = 0.40, ve_severity = 0.15, ve_ct = 0.10),
-  list(ve_infection = 0.00, ve_disease = 0.40, ve_severity = 0.15, ve_ct = 0.10),
-  list(ve_infection = 0.20, ve_disease = 0.40, ve_severity = 0.15, ve_ct = 0.10),
-  list(ve_infection = 0.10, ve_disease = 0.30, ve_severity = 0.15, ve_ct = 0.10),
-  list(ve_infection = 0.10, ve_disease = 0.50, ve_severity = 0.15, ve_ct = 0.10),
-  list(ve_infection = 0.10, ve_disease = 0.40, ve_severity = 0.00, ve_ct = 0.10),
-  list(ve_infection = 0.10, ve_disease = 0.40, ve_severity = 0.30, ve_ct = 0.10),
-  list(ve_infection = 0.10, ve_disease = 0.40, ve_severity = 0.15, ve_ct = 0.00),
-  list(ve_infection = 0.10, ve_disease = 0.40, ve_severity = 0.15, ve_ct = 0.20)
+  list(ve_infection = 0.10, ve_disease = 0.40, ve_severity = 0.60, ve_ct = 0.10),
+  list(ve_infection = 0.00, ve_disease = 0.40, ve_severity = 0.60, ve_ct = 0.10),
+  list(ve_infection = 0.20, ve_disease = 0.40, ve_severity = 0.60, ve_ct = 0.10),
+  list(ve_infection = 0.10, ve_disease = 0.30, ve_severity = 0.60, ve_ct = 0.10),
+  list(ve_infection = 0.10, ve_disease = 0.50, ve_severity = 0.60, ve_ct = 0.10),
+  list(ve_infection = 0.10, ve_disease = 0.40, ve_severity = 0.40, ve_ct = 0.10),
+  list(ve_infection = 0.10, ve_disease = 0.40, ve_severity = 0.80, ve_ct = 0.10),
+  list(ve_infection = 0.10, ve_disease = 0.40, ve_severity = 0.60, ve_ct = 0.00),
+  list(ve_infection = 0.10, ve_disease = 0.40, ve_severity = 0.60, ve_ct = 0.20)
 )
 
 dataset_names <- c(

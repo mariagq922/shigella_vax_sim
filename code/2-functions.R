@@ -10,13 +10,24 @@ diarrhea_lambda <- function(data, vax_status, age_group, country) {
   c(ir_shigella = ir_shigella, ir_other = row$IR_other)
 }
 
-# simulate severity score from observed mean/SD table
-# vaccinated children use vax_mean_score; score clamped to [1, 12]
-simulate_score <- function(score_params, vax_status, age_group, country) {
+# apply severity-dependent VE shrinkage to a drawn score for vaccinated
+# children. Linear ramp: no effect at score = 1, maximal effect (ve_max)
+# at score = 12. ve_max is calibrated in 1-parameters.R (calibrate_ve_max())
+# so the resulting VE against GEMS MSD matches the target ve_severity.
+shrink_score <- function(score, ve_max) {
+  ve_at_score <- ve_max * (score - 1) / 11
+  round(pmin(pmax(score * (1 - ve_at_score), 1), 12))
+}
+
+# simulate severity score from observed mean/SD table, then apply
+# severity-dependent shrinkage for vaccinated children. The draw itself is
+# identical for vax/unvax — the VE effect is applied after, conditional on
+# the realized score.
+simulate_score <- function(score_params, vax_status, age_group, country, ve_max) {
   row <- score_params[score_params$country_id == country &
                         score_params$agegrp == age_group, ]
-  mu  <- if (vax_status == 1) row$vax_mean_score else row$mean_score
-  round(pmin(pmax(rnorm(1, mu, row$sd_score), 1), 12))
+  drawn_score <- round(pmin(pmax(rnorm(1, row$mean_score, row$sd_score), 1), 12))
+  if (vax_status == 1) shrink_score(drawn_score, ve_max) else drawn_score
 }
 
 # simulate gemsdef from logistic regression GLM coefs
@@ -121,6 +132,11 @@ simulate_trial <- function(n_children, n_months, countries,
   other_score_params <- other_sev_params$score_params
   other_gems_params  <- other_sev_params$gems_params
 
+  # calibrated severity-dependent VE shrinkage parameter (single scalar,
+  # computed once per scenario in f.param() / calibrate_ve_max()).
+  # Defaults to 0 (no shrinkage) if not present.
+  ve_max <- if (!is.null(sev_params$ve_max)) sev_params$ve_max else 0
+
   # base trial structure
   trial <- data.frame(
     country_id = rep(countries, each = n_months * n_children),
@@ -147,7 +163,7 @@ simulate_trial <- function(n_children, n_months, countries,
     rowwise() %>%
     mutate(
       shigella_score = if (shigella_diarrhea == 1)
-        simulate_score(shig_score_params, vax, agegrp, country_id)
+        simulate_score(shig_score_params, vax, agegrp, country_id, ve_max)
       else NA_real_,
 
       shigella_gemsmsd = if (shigella_diarrhea == 1)

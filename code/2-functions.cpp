@@ -50,7 +50,6 @@ struct IRParams {
 
 struct ScoreParams {
   double mean_score;
-  double vax_mean_score;
   double sd_score;
 };
 
@@ -136,18 +135,15 @@ build_ir_map(DataFrame data) {
 }
 
 std::unordered_map<CAKey, ScoreParams, CAKeyHash>
-build_score_map(DataFrame data, bool has_vax_col) {
+build_score_map(DataFrame data) {
   std::unordered_map<CAKey, ScoreParams, CAKeyHash> m;
   CharacterVector country_ids  = data["country_id"];
   CharacterVector agegrps      = data["agegrp"];
   NumericVector mean_score     = data["mean_score"];
   NumericVector sd_score       = data["sd_score"];
-  // other_sev_params score table has no vax_mean_score column
-  NumericVector vax_mean_score = has_vax_col ?
-    NumericVector(data["vax_mean_score"]) : mean_score;
   for (int i = 0; i < country_ids.size(); i++) {
     CAKey k{as<std::string>(country_ids[i]), as<std::string>(agegrps[i])};
-    m[k] = {mean_score[i], vax_mean_score[i], sd_score[i]};
+    m[k] = {mean_score[i], sd_score[i]};
   }
   return m;
 }
@@ -242,6 +238,19 @@ int diarrhea_event(double lambda) {
 }
 
 // ---------------------------------------------------------------
+// Apply severity-dependent VE shrinkage to a drawn score for vaccinated
+// children. Linear ramp: no effect at score = 1, maximal effect (ve_max)
+// at score = 12. ve_max is calibrated in R (calibrate_ve_max() in
+// 1-parameters.R) so the resulting VE against GEMS MSD matches the target.
+// Mirrors shrink_score() in 1-parameters.R / 2-functions.R exactly.
+// ---------------------------------------------------------------
+inline double shrink_score(double score, double ve_max) {
+  double ve_at_score = ve_max * (score - 1.0) / 11.0;
+  double shrunk       = score * (1.0 - ve_at_score);
+  return std::round(std::min(std::max(shrunk, 1.0), 12.0));
+}
+
+// ---------------------------------------------------------------
 // Helper: build log-odds from a named GLM coef vector.
 // Uses named lookup so it is robust to any number of coefficients
 // and any reference level ordering.
@@ -306,15 +315,20 @@ DataFrame simulate_trial(int n_children, int n_months, CharacterVector countries
 
   // --- Build all lookup maps once ---
   auto ir_map        = build_ir_map(diarrhea_ir);
-  auto score_map     = build_score_map(as<DataFrame>(sev_params["score_params"]),
-                                       true);
-  auto other_sc_map  = build_score_map(as<DataFrame>(other_sev_params["score_params"]),
-                                       false);
+  auto score_map     = build_score_map(as<DataFrame>(sev_params["score_params"]));
+  auto other_sc_map  = build_score_map(as<DataFrame>(other_sev_params["score_params"]));
   auto subclin_map   = build_subclin_map(shigella_sub);
   auto subclin_cult_map = build_subclin_culture_map(shigella_sub_culture);
   auto other_sub_map = build_other_sub_map(other_sub);
   auto shig_ct_map   = build_shig_ct_map(shigella_ct);
   auto other_ct_map  = build_other_ct_map(other_ct);
+
+  // Calibrated severity-dependent VE shrinkage parameter (single scalar,
+  // computed once per scenario in f.param() / calibrate_ve_max()).
+  // Defaults to 0 (no shrinkage) if not present, e.g. for other_sev_params
+  // which has no vax effect.
+  double ve_max = sev_params.containsElementNamed("ve_max") ?
+                  as<double>(sev_params["ve_max"]) : 0.0;
 
   int n_rows = n_children * n_months * countries.size();
 
@@ -365,9 +379,10 @@ DataFrame simulate_trial(int n_children, int n_months, CharacterVector countries
         // --- Shigella severity chain: score -> gemsdef -> culture ---
         if (shigella_diarrhea[index] == 1) {
           const auto& sp = score_map.at({country, ag});
-          double mu  = (vax_status == 1) ? sp.vax_mean_score : sp.mean_score;
-          double s_score = std::round(
-            std::min(std::max(R::rnorm(mu, sp.sd_score), 1.0), 12.0));
+          double drawn_score = std::round(
+            std::min(std::max(R::rnorm(sp.mean_score, sp.sd_score), 1.0), 12.0));
+          double s_score = (vax_status == 1) ?
+            shrink_score(drawn_score, ve_max) : drawn_score;
           shigella_score[index] = static_cast<int>(s_score);
 
           double lp_gems = logodds_from_coefs(gems_coefs, gems_names, ag, country, "score", s_score);
