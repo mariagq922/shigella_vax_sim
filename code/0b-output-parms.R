@@ -8,6 +8,7 @@ countries  <- c("BG", "PE", "PK", "IN")
 # MAL-ED parameters ----
 diarrhea_ir  <- readRDS(here::here("sim param data", "diarrhea_incidence.RDS"))
 shigella_sub <- readRDS(here::here("sim param data", "shigella_subclinical_prob.RDS"))
+shigella_sub_culture <- readRDS(here::here("sim param data", "shigella_subclinical_culture_prob.RDS"))
 other_sub    <- readRDS(here::here("sim param data", "other_subclinical_prob.RDS"))
 sev_params       <- readRDS(here::here("sim param data", "shigella_severity.RDS"))
 other_sev_params <- readRDS(here::here("sim param data", "other_severity.RDS"))
@@ -37,6 +38,15 @@ other.sub.tbl <- other_sub %>%
          val  = sprintf("%.3f", predicted_prob)) %>%
   select(country_id, agegrp, parm, val)
 
+# shigella subclinical culture probability ----
+# Estimated by agegrp only (insufficient data for country-specific estimates),
+# so the same value is broadcast across all countries for the wide table below.
+shig.sub.culture.tbl <- shigella_sub_culture %>%
+  tidyr::crossing(country_id = countries) %>%
+  mutate(parm = "Probability of culture positivity given subclinical (PCR-detected) Shigella, by age group only",
+         val  = sprintf("%.3f", predicted_prob)) %>%
+  select(country_id, agegrp, parm, val)
+
 # severity: score mean/SD from lookup table ----
 shig.score.tbl <- sev_params$score_params %>%
   mutate(parm = "Modified Vesikari score of Shigella diarrhea (mean, sd)",
@@ -52,14 +62,21 @@ other.score.tbl <- other_sev_params$score_params %>%
 
 # gemsdef and culture: predicted probabilities from GLM coefs
 # computed at each country x agegrp combination using plogis()
-# helper: get predicted probability from a coef vector for a given cell
-glm_pred <- function(coefs, age_group, country, extra_predictor = 0) {
+# helper: get predicted probability from a coef vector for a given cell.
+# Uses named lookup (robust to coefficient order / reference levels),
+# matching the fix applied in 2-functions.R / 2-functions.cpp.
+glm_pred <- function(coefs, age_group, country, extra_name = NULL, extra_predictor = 0) {
   lp <- coefs["(Intercept)"]
-  if (age_group == "18-24 months") lp <- lp + coefs["agegrp18-24 months"]
-  if (country   == "IN")           lp <- lp + coefs["country_idIN"]
-  if (country   == "PE")           lp <- lp + coefs["country_idPE"]
-  if (country   == "PK")           lp <- lp + coefs["country_idPK"]
-  lp <- lp + coefs[length(coefs)] * extra_predictor
+
+  age_key <- paste0("agegrp", age_group)
+  if (age_key %in% names(coefs)) lp <- lp + coefs[age_key]
+
+  country_key <- paste0("country_id", country)
+  if (country_key %in% names(coefs)) lp <- lp + coefs[country_key]
+
+  if (!is.null(extra_name) && extra_name %in% names(coefs))
+    lp <- lp + coefs[extra_name] * extra_predictor
+
   unname(plogis(lp))
 }
 
@@ -71,7 +88,7 @@ shig.gems.tbl <- sev_params$score_params %>%
     val  = sprintf("%.3f",
                    glm_pred(sev_params$gems_params$coefs,
                             agegrp, as.character(country_id),
-                            extra_predictor = mean_score))
+                            extra_name = "score", extra_predictor = mean_score))
   ) %>%
   ungroup() %>%
   select(country_id, agegrp, parm, val)
@@ -83,7 +100,7 @@ other.gems.tbl <- other_sev_params$score_params %>%
     val  = sprintf("%.3f",
                    glm_pred(other_sev_params$gems_params$coefs,
                             agegrp, as.character(country_id),
-                            extra_predictor = mean_score))
+                            extra_name = "score", extra_predictor = mean_score))
   ) %>%
   ungroup() %>%
   select(country_id, agegrp, parm, val)
@@ -103,7 +120,7 @@ culture.tbl <- expand.grid(
     val  = sprintf("%.3f",
                    glm_pred(sev_params$culture_params$coefs,
                             agegrp, country_id,
-                            extra_predictor = gemsdef))
+                            extra_name = "gemsdef", extra_predictor = gemsdef))
   ) %>%
   ungroup() %>%
   select(country_id, agegrp, parm, val)
@@ -134,6 +151,7 @@ other.ct.tbl <- other_ct %>%
 # join all ----
 all.parms <- ir.tbl %>%
   add_row(shig.sub.tbl) %>%
+  add_row(shig.sub.culture.tbl) %>%
   add_row(other.sub.tbl) %>%
   add_row(shig.score.tbl) %>%
   add_row(other.score.tbl) %>%

@@ -92,6 +92,14 @@ shigella_det <- function(data, vax_status, age_group, country, prev.diarrhea) {
   rbinom(1, 1, prob)
 }
 
+# simulate whether a subclinical (PCR-detected) shigella infection is also
+# culture positive — estimated by agegrp only (insufficient data for a
+# country-specific estimate), no vax effect assumed
+simulate_subclin_culture <- function(data, age_group) {
+  row <- data[data$agegrp == age_group, ]
+  rbinom(1, 1, row$predicted_prob)
+}
+
 # detecting other subclinical infections
 other_det <- function(data, age_group, country) {
   row <- data[data$country_id == country & data$agegrp == age_group, ]
@@ -101,7 +109,7 @@ other_det <- function(data, age_group, country) {
 # simulate trial
 simulate_trial <- function(n_children, n_months, countries,
                            diarrhea_ir,
-                           shigella_sub, other_sub,
+                           shigella_sub, shigella_sub_culture, other_sub,
                            sev_params,
                            other_sev_params,
                            shigella_ct, other_ct) {
@@ -182,6 +190,18 @@ simulate_trial <- function(n_children, n_months, countries,
     rowwise() %>%
     mutate(shigella_sub = shigella_det(shigella_sub, vax, agegrp, country_id,
                                        prev.diarrhea)) %>%
+    ungroup()
+
+  # culture status for subclinical detections — only overwrite shigella_culture
+  # when the episode is NOT already a clinical Shigella diarrhea case (which
+  # already has its own simulated culture status from the severity chain above)
+  trial <- trial %>%
+    rowwise() %>%
+    mutate(
+      shigella_culture = if (shigella_diarrhea != 1 && shigella_sub == 1)
+        simulate_subclin_culture(shigella_sub_culture, agegrp)
+      else shigella_culture
+    ) %>%
     ungroup()
 
   # shigella Ct

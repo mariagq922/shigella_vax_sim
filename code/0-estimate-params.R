@@ -123,6 +123,39 @@ saveRDS(est.df2 %>%
           select(country_id,agegrp,prev.diarrhea,predicted_prob),
         here::here("sim param data","shigella_subclinical_prob.RDS"))
 
+# Probability of culture positivity given subclinical (PCR-detected) Shigella ----
+# Among specimens where shigella.subclin == 1 (PCR detected, no diarrhea),
+# what proportion are also culture positive (shigella_micro == 1)?
+shig.sub.culture <- shig.sub %>%
+  filter(shigella.subclin == 1) %>%
+  select(country_id, agegrp, shigella_micro) %>%
+  mutate(agegrp = relevel(factor(agegrp), ref = "12-17 months")) |> 
+  na.omit()
+
+# check cell sizes before fitting — sparse cells will need a simpler model
+shig.sub.culture %>%
+  group_by(agegrp) %>%
+  summarise(n = n(), n_culture = sum(shigella_micro), .groups = "drop") |> 
+  mutate(p_culture = n_culture/n)
+
+# by age group only, not enough data to also do by country
+m3b <- glm(shigella_micro ~ agegrp,
+           data = shig.sub.culture, family = binomial)
+summary(m3b)
+
+# Predicted probability of culture positivity given subclinical detection ----
+est.df2b <- expand.grid(
+  agegrp     = unique(shig.sub.culture$agegrp)
+)
+
+est.df2b$predicted_log_odds <- predict(m3b, est.df2b, type = "link")
+est.df2b$predicted_prob <- exp(est.df2b$predicted_log_odds) / (1 + exp(est.df2b$predicted_log_odds))
+
+saveRDS(est.df2b %>%
+          filter(agegrp %in% agegroups) %>%
+          select(agegrp, predicted_prob),
+        here::here("sim param data","shigella_subclinical_culture_prob.RDS"))
+
 # Probability of other pathogen detections ----
 other.det <- tac %>% 
   select(country_id,pid,sid,agedays,adenovirus_40_41,
@@ -376,6 +409,3 @@ saveRDS(ct_estimates %>%
                  agegrp %in% agegroups) %>%
           select(country_id,agegrp,diarrhea,mean_ct,sd_ct,n),
         here::here("sim param data","other_ct.RDS"))
-
-
-

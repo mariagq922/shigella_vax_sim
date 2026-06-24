@@ -22,6 +22,23 @@ struct CAKeyHash {
 };
 
 // ---------------------------------------------------------------
+// Lookup key: agegrp only (used for parameter tables estimated
+// without a country dimension, e.g. subclinical culture probability)
+// ---------------------------------------------------------------
+struct AKey {
+  std::string agegrp;
+  bool operator==(const AKey& o) const {
+    return agegrp == o.agegrp;
+  }
+};
+
+struct AKeyHash {
+  std::size_t operator()(const AKey& k) const {
+    return std::hash<std::string>()(k.agegrp);
+  }
+};
+
+// ---------------------------------------------------------------
 // Pre-built lookup structs (populated once, used millions of times)
 // ---------------------------------------------------------------
 
@@ -45,6 +62,10 @@ struct SubclinParams {
 };
 
 struct OtherSubParams {
+  double pred_prob;
+};
+
+struct SubclinCultureParams {
   double pred_prob;
 };
 
@@ -167,6 +188,18 @@ build_other_sub_map(DataFrame data) {
   return m;
 }
 
+std::unordered_map<AKey, SubclinCultureParams, AKeyHash>
+build_subclin_culture_map(DataFrame data) {
+  std::unordered_map<AKey, SubclinCultureParams, AKeyHash> m;
+  CharacterVector agegrps  = data["agegrp"];
+  NumericVector pred_prob  = data["predicted_prob"];
+  for (int i = 0; i < agegrps.size(); i++) {
+    AKey k{as<std::string>(agegrps[i])};
+    m[k] = {pred_prob[i]};
+  }
+  return m;
+}
+
 std::unordered_map<CtKey, ShigCtParams, CtKeyHash>
 build_shig_ct_map(DataFrame data) {
   std::unordered_map<CtKey, ShigCtParams, CtKeyHash> m;
@@ -249,6 +282,7 @@ inline double logodds_from_coefs(const NumericVector& coefs,
 DataFrame simulate_trial(int n_children, int n_months, CharacterVector countries,
                          DataFrame diarrhea_ir,
                          DataFrame shigella_sub,
+                         DataFrame shigella_sub_culture,
                          DataFrame other_sub,
                          List sev_params,
                          List other_sev_params,
@@ -277,6 +311,7 @@ DataFrame simulate_trial(int n_children, int n_months, CharacterVector countries
   auto other_sc_map  = build_score_map(as<DataFrame>(other_sev_params["score_params"]),
                                        false);
   auto subclin_map   = build_subclin_map(shigella_sub);
+  auto subclin_cult_map = build_subclin_culture_map(shigella_sub_culture);
   auto other_sub_map = build_other_sub_map(other_sub);
   auto shig_ct_map   = build_shig_ct_map(shigella_ct);
   auto other_ct_map  = build_other_ct_map(other_ct);
@@ -384,6 +419,16 @@ DataFrame simulate_trial(int n_children, int n_months, CharacterVector countries
         shigella_subclin[index] = (NumericVector::is_na(sc_prob) || sc_prob < 0 ||
                                     sc_prob > 1) ? 0 :
                                     static_cast<int>(R::rbinom(1, sc_prob));
+
+        // If subclinically detected (and not already a clinical case this
+        // month), draw whether that detection is also culture positive
+        if (shigella_diarrhea[index] != 1 && shigella_subclin[index] == 1) {
+          const auto& scc = subclin_cult_map.at({ag});
+          double scc_prob = scc.pred_prob;
+          shigella_culture[index] = (NumericVector::is_na(scc_prob) ||
+                                      scc_prob < 0 || scc_prob > 1) ? 0 :
+                                      static_cast<int>(R::rbinom(1, scc_prob));
+        }
 
         // --- Shigella Ct ---
         shig_ct_out[index] = NA_REAL;

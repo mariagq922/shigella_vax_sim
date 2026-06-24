@@ -327,11 +327,12 @@ for (i in seq_along(ve_params_list)) {
   params <- f.param(ve_infection = ve$ve_infection, ve_disease = ve$ve_disease,
                     ve_severity  = ve$ve_severity,  ve_ct      = ve$ve_ct)
 
-  diarrhea_ir2      <- params[["diarrhea_ir"]]
-  shigella_sub2     <- params[["shigella_sub"]]
-  sev_params2       <- params[["sev_params"]]
-  other_sev_params2 <- params[["other_sev_params"]]
-  shigella_ct2      <- params[["shigella_ct"]]
+  diarrhea_ir2          <- params[["diarrhea_ir"]]
+  shigella_sub2         <- params[["shigella_sub"]]
+  shigella_sub_culture2 <- params[["shigella_sub_culture"]]
+  sev_params2           <- params[["sev_params"]]
+  other_sev_params2     <- params[["other_sev_params"]]
+  shigella_ct2          <- params[["shigella_ct"]]
 
   super_true_ve <- as.character(ve$ve_disease)
 
@@ -366,7 +367,7 @@ for (i in seq_along(ve_params_list)) {
         Rcpp::sourceCpp(here::here("code", "functions", "person-time.cpp"), rebuild = FALSE)
         source(here::here("code", "4a-sens-spec-analysis.R"))
         raw <- simulate_trial(n_children, n_months, countries,
-                              diarrhea_ir2, shigella_sub2, other_sub,
+                              diarrhea_ir2, shigella_sub2, shigella_sub_culture2, other_sub,
                               sev_params2, other_sev_params2,
                               shigella_ct2, other_ct)
         within_sim_summarise(raw, sim_id = x)
