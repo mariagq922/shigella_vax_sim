@@ -29,8 +29,9 @@ other_ct <- readRDS(here::here("sim param data","other_ct.RDS"))
 # Vaccine efficacy assumptions ----
 ve_infection <- 0.10  # 10% VE against infection
 ve_disease   <- 0.40  # 40% VE against disease
-ve_severity  <- 0.60  # target VE against GEMS MSD (severe) disease, achieved
-                       # via a severity-dependent score shrinkage calibrated below
+ve_severity  <- 0.60  # target VE against "score >= 6" (severe) diarrhea,
+                       # achieved via a severity-dependent score shrinkage
+                       # calibrated below
 ve_ct        <- 0.10  # reduction in pathogen quantity among breakthrough cases
 
 # ---------------------------------------------------------------
@@ -46,11 +47,17 @@ ve_ct        <- 0.10  # reduction in pathogen quantity among breakthrough cases
 #   ve_at_score(s) = ve_max * (s - 1) / 11
 #   vax_score      = round(clamp(s * (1 - ve_at_score(s)), 1, 12))
 #
-# ve_max is NOT the same as the target VE against GEMS MSD (ve_severity)
-# because the score -> P(gemsdef) relationship is a nonlinear logistic
-# function. We calibrate ve_max numerically so that the resulting VE against
-# GEMS MSD, averaged across country/agegrp cells weighted by Shigella
-# diarrhea incidence, equals the target ve_severity.
+# ve_max is NOT the same as the target VE against score >= 6 (ve_severity)
+# because the shrinkage acts proportionally on the score, not as a flat
+# probability shift. We calibrate ve_max numerically so that the resulting
+# VE against "score >= 6" diarrhea, averaged across country/agegrp cells
+# weighted by Shigella diarrhea incidence, equals the target ve_severity.
+#
+# Calibrating against score >= 6 directly (rather than GEMS MSD) avoids a
+# ceiling problem: GEMS MSD is a GLM with its own intercept/country/age
+# effects that score shrinkage can't touch, so high VE targets could be
+# mathematically unreachable. "score >= 6" is fully determined by the
+# (post-shrinkage) score, so VE can in principle reach close to 100%.
 # ---------------------------------------------------------------
 
 # Apply the linear severity-dependent shrinkage to a vector of scores
@@ -59,41 +66,27 @@ shrink_score <- function(score, ve_max) {
   round(pmin(pmax(score * (1 - ve_at_score), 1), 12))
 }
 
-# Simulate the score -> shrink -> gemsdef chain (vectorized, no full trial
-# needed) to estimate VE against GEMS MSD for a candidate ve_max, for one
-# country/agegrp cell.
-simulate_gems_ve_cell <- function(ve_max, mean_score, sd_score,
-                                  gems_coefs, age_group, country,
-                                  n_draws = 200000) {
+# Simulate the score -> shrink chain (vectorized, no full trial needed) to
+# estimate VE against "score >= 6" diarrhea for a candidate ve_max, for one
+# country/agegrp cell. This targets the score threshold directly, rather
+# than going through the gemsdef GLM — score >= 6 is fully determined by
+# the (post-shrinkage) score itself, so there's no GLM-intercept floor
+# limiting how high the achievable VE can go (unlike the GEMS MSD target).
+simulate_score_ve_cell <- function(ve_max, mean_score, sd_score, n_draws = 200000) {
 
   unvax_score <- round(pmin(pmax(rnorm(n_draws, mean_score, sd_score), 1), 12))
   vax_score   <- shrink_score(unvax_score, ve_max)
 
-  lp_unvax <- coef_lp(gems_coefs, age_group, country, unvax_score)
-  lp_vax   <- coef_lp(gems_coefs, age_group, country, vax_score)
-
-  p_unvax <- mean(rbinom(n_draws, 1, plogis(lp_unvax)))
-  p_vax   <- mean(rbinom(n_draws, 1, plogis(lp_vax)))
+  p_unvax <- mean(unvax_score >= 6)
+  p_vax   <- mean(vax_score   >= 6)
 
   list(p_unvax = p_unvax, p_vax = p_vax)
 }
 
-# Named-coefficient log-odds helper (mirrors logodds_from_coefs in
-# 2-functions.R / 2-functions.cpp — kept identical so calibration matches
-# what the simulation will actually do)
-coef_lp <- function(coefs, age_group, country, score) {
-  lp <- coefs["(Intercept)"]
-  age_key <- paste0("agegrp", age_group)
-  if (age_key %in% names(coefs)) lp <- lp + coefs[age_key]
-  country_key <- paste0("country_id", country)
-  if (country_key %in% names(coefs)) lp <- lp + coefs[country_key]
-  lp <- lp + coefs["score"] * score
-  unname(lp)
-}
-
-# Calibrate ve_max so that the incidence-weighted average VE against GEMS
-# MSD across all country x agegrp cells equals the target ve_severity.
-calibrate_ve_max <- function(target_ve_severity, score_params, gems_coefs,
+# Calibrate ve_max so that the incidence-weighted average VE against
+# "score >= 6" diarrhea across all country x agegrp cells equals the
+# target ve_severity.
+calibrate_ve_max <- function(target_ve_severity, score_params,
                              diarrhea_ir, n_draws = 200000) {
 
   weights <- score_params %>%
@@ -104,9 +97,7 @@ calibrate_ve_max <- function(target_ve_severity, score_params, gems_coefs,
     cell_results <- weights %>%
       rowwise() %>%
       mutate(
-        res     = list(simulate_gems_ve_cell(ve_max, mean_score, sd_score,
-                                             gems_coefs, agegrp,
-                                             as.character(country_id), n_draws)),
+        res     = list(simulate_score_ve_cell(ve_max, mean_score, sd_score, n_draws)),
         p_unvax = res$p_unvax,
         p_vax   = res$p_vax
       ) %>%
@@ -117,6 +108,26 @@ calibrate_ve_max <- function(target_ve_severity, score_params, gems_coefs,
     achieved_ve      <- 1 - (weighted_p_vax / weighted_p_unvax)
 
     achieved_ve - target_ve_severity
+  }
+
+  # Sanity-check the achievable range before calling uniroot. Unlike the
+  # GEMS MSD target, "score >= 6" has no GLM-intercept floor — at
+  # ve_max = 1, every score is shrunk toward 1, so P(score >= 6 | vax)
+  # should approach 0 and VE should approach 100%. This check is kept as
+  # a safeguard in case score distributions are unusual in some cell.
+  ve_at_0    <- ve_objective(0)     + target_ve_severity
+  ve_at_ceil <- ve_objective(0.999) + target_ve_severity
+
+  if (ve_at_ceil < target_ve_severity) {
+    stop(sprintf(
+      paste0(
+        "Target VE against score >= 6 diarrhea (%.1f%%) is unreachable.\n",
+        "  Achieved VE at ve_max = 0     : %.1f%%\n",
+        "  Achieved VE at ve_max = 0.999 : %.1f%%  <-- ceiling for this mechanism\n",
+        "Lower ve_severity below %.1f%%."
+      ),
+      target_ve_severity * 100, ve_at_0 * 100, ve_at_ceil * 100, ve_at_ceil * 100
+    ))
   }
 
   uniroot(ve_objective, interval = c(0, 0.999), tol = 0.005)$root
@@ -137,17 +148,16 @@ calibrate_ve_max <- function(target_ve_severity, score_params, gems_coefs,
 # ---------------------------------------------------------------
 .ve_max_cache <- new.env(parent = emptyenv())
 
-get_calibrated_ve_max <- function(ve_severity, score_params, gems_coefs,
+get_calibrated_ve_max <- function(ve_severity, score_params,
                                   diarrhea_ir, n_draws = 200000) {
   cache_key <- as.character(ve_severity)
 
   if (!exists(cache_key, envir = .ve_max_cache, inherits = FALSE)) {
-    message(sprintf("Calibrating ve_max for target VE against GEMS MSD = %.2f...",
+    message(sprintf("Calibrating ve_max for target VE against score >= 6 = %.2f...",
                     ve_severity))
     calibrated <- calibrate_ve_max(
       target_ve_severity = ve_severity,
       score_params        = score_params,
-      gems_coefs          = gems_coefs,
       diarrhea_ir         = diarrhea_ir,
       n_draws             = n_draws
     )
@@ -182,14 +192,13 @@ f.param <- function(ve_infection,
   shigella_sub_culture_out <- shigella_sub_culture
   
   # Shigella severity: calibrate the linear severity-dependent shrinkage
-  # parameter (ve_max) so the resulting VE against GEMS MSD equals
-  # ve_severity. The score draw itself is unaffected by vax status —
+  # parameter (ve_max) so the resulting VE against "score >= 6" diarrhea
+  # equals ve_severity. The score draw itself is unaffected by vax status —
   # shrinkage is applied post-draw inside simulate_trial. Cached so that
   # scenarios sharing the same ve_severity target get an identical ve_max.
   ve_max_calibrated <- get_calibrated_ve_max(
     ve_severity   = ve_severity,
     score_params  = sev_params$score_params,
-    gems_coefs    = sev_params$gems_params$coefs,
     diarrhea_ir   = diarrhea_ir
   )
   
