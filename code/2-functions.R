@@ -37,10 +37,16 @@ simulate_gemsdef <- function(gems_params, score, age_group, country) {
   rbinom(1, 1, plogis(lp))
 }
 
-# simulate culture positive from logistic regression GLM coefs
-simulate_culture <- function(culture_params, gemsdef, age_group, country) {
+# simulate Shigella culture positivity from the unified logistic regression
+# GLM coefs. Used for ANY PCR-positive Shigella specimen (clinical diarrhea
+# or subclinical detection), predicted from agegrp, country, the drawn Ct
+# value (shigella_eiec), and whether the episode is Shigella-attributable
+# diarrhea (shig.diar). Replaces the old two-path approach (gemsdef-based
+# for clinical cases, agegrp-only for subclinical cases).
+simulate_culture <- function(culture_params, ct_value, shig_diar, age_group, country) {
   lp <- logodds_from_coefs(culture_params$coefs, age_group, country,
-                            extra_name = "gemsdef", extra_predictor = gemsdef)
+                            extra_name = c("shigella_eiec", "shig.diar"),
+                            extra_predictor = c(ct_value, shig_diar))
   rbinom(1, 1, plogis(lp))
 }
 
@@ -61,7 +67,10 @@ simulate_other_gemsdef <- function(gems_params, score, age_group, country) {
 # shared helper: build log-odds from a named GLM coef vector.
 # Looks up all terms by name so it is robust to any number of coefficients,
 # any reference level, and any coefficient ordering.
-# extra_name: name of the continuous predictor ("score" or "gemsdef")
+# extra_name: name(s) of continuous/binary predictor(s) beyond agegrp/country
+#             (e.g. "score" for gemsdef model, or c("shigella_eiec",
+#             "shig.diar") for the unified culture model). Vectorized:
+#             extra_name and extra_predictor must be the same length.
 logodds_from_coefs <- function(coefs, age_group, country,
                                 extra_name, extra_predictor) {
   lp <- coefs["(Intercept)"]
@@ -74,8 +83,12 @@ logodds_from_coefs <- function(coefs, age_group, country,
   country_key <- paste0("country_id", country)
   if (country_key %in% names(coefs)) lp <- lp + coefs[country_key]
 
-  # continuous predictor — looked up by explicit name, not position
-  lp <- lp + coefs[extra_name] * extra_predictor
+  # continuous/binary predictors — looked up by explicit name, not position
+  for (i in seq_along(extra_name)) {
+    if (extra_name[i] %in% names(coefs)) {
+      lp <- lp + coefs[extra_name[i]] * extra_predictor[i]
+    }
+  }
 
   unname(lp)
 }
@@ -103,14 +116,6 @@ shigella_det <- function(data, vax_status, age_group, country, prev.diarrhea) {
   rbinom(1, 1, prob)
 }
 
-# simulate whether a subclinical (PCR-detected) shigella infection is also
-# culture positive — estimated by agegrp only (insufficient data for a
-# country-specific estimate), no vax effect assumed
-simulate_subclin_culture <- function(data, age_group) {
-  row <- data[data$agegrp == age_group, ]
-  rbinom(1, 1, row$predicted_prob)
-}
-
 # detecting other subclinical infections
 other_det <- function(data, age_group, country) {
   row <- data[data$country_id == country & data$agegrp == age_group, ]
@@ -120,7 +125,7 @@ other_det <- function(data, age_group, country) {
 # simulate trial
 simulate_trial <- function(n_children, n_months, countries,
                            diarrhea_ir,
-                           shigella_sub, shigella_sub_culture, other_sub,
+                           shigella_sub, other_sub,
                            sev_params,
                            other_sev_params,
                            shigella_ct, other_ct) {
@@ -158,7 +163,9 @@ simulate_trial <- function(n_children, n_months, countries,
     ) %>%
     ungroup()
 
-  # shigella severity chain: score -> gemsdef -> culture
+  # shigella severity chain: score -> gemsdef (culture moved below, after
+  # Ct is known, since the new unified culture model depends on the drawn
+  # Ct value rather than gemsdef status)
   trial <- trial %>%
     rowwise() %>%
     mutate(
@@ -168,10 +175,6 @@ simulate_trial <- function(n_children, n_months, countries,
 
       shigella_gemsmsd = if (shigella_diarrhea == 1)
         simulate_gemsdef(gems_params, shigella_score, agegrp, country_id)
-      else NA_integer_,
-
-      shigella_culture = if (shigella_diarrhea == 1)
-        simulate_culture(culture_params, shigella_gemsmsd, agegrp, country_id)
       else NA_integer_,
 
       shigella_any_severity = if (shigella_diarrhea == 1)
@@ -198,7 +201,7 @@ simulate_trial <- function(n_children, n_months, countries,
     ) %>%
     ungroup()
 
-  # subclinical shigella detection
+  # subclinical shigella detection (PCR detection, no diarrhea)
   trial <- trial %>%
     group_by(country_id, child) %>%
     mutate(prev.diarrhea = ifelse(lag(shigella_diarrhea, default = 0) == 1, 1, 0)) %>%
@@ -208,19 +211,9 @@ simulate_trial <- function(n_children, n_months, countries,
                                        prev.diarrhea)) %>%
     ungroup()
 
-  # culture status for subclinical detections — only overwrite shigella_culture
-  # when the episode is NOT already a clinical Shigella diarrhea case (which
-  # already has its own simulated culture status from the severity chain above)
-  trial <- trial %>%
-    rowwise() %>%
-    mutate(
-      shigella_culture = if (shigella_diarrhea != 1 && shigella_sub == 1)
-        simulate_subclin_culture(shigella_sub_culture, agegrp)
-      else shigella_culture
-    ) %>%
-    ungroup()
-
-  # shigella Ct
+  # shigella Ct: drawn for ANY PCR-detectable Shigella this month (clinical
+  # diarrhea OR subclinical detection) — must come before culture status
+  # since the unified culture model uses Ct directly.
   trial <- trial %>%
     rowwise() %>%
     mutate(shigella_ct = case_when(
@@ -230,6 +223,22 @@ simulate_trial <- function(n_children, n_months, countries,
                                                "Subclinical", "Subclinical"),
       TRUE                   ~ NA_real_
     )) %>%
+    ungroup()
+
+  # shigella culture: unified model across ALL PCR-positive specimens
+  # (clinical or subclinical), predicted from agegrp, country, the drawn
+  # Ct value, and shig.diar status. Replaces the old two-path approach
+  # (gemsdef-based for clinical, agegrp-only for subclinical).
+  trial <- trial %>%
+    rowwise() %>%
+    mutate(
+      shig_pcr_positive = (shigella_diarrhea == 1) | (shigella_sub == 1),
+      shig_diar_flag    = ifelse(shigella_diarrhea == 1, 1, 0),
+      shigella_culture  = if (shig_pcr_positive)
+        simulate_culture(culture_params, shigella_ct, shig_diar_flag, agegrp, country_id)
+      else NA_integer_
+    ) %>%
+    select(-shig_pcr_positive, -shig_diar_flag) %>%
     ungroup()
 
   # other pathogen detection and Ct

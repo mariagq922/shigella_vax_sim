@@ -1,6 +1,7 @@
 #include <Rcpp.h>
 #include <unordered_map>
 #include <string>
+#include <vector>
 using namespace Rcpp;
 
 // ---------------------------------------------------------------
@@ -18,23 +19,6 @@ struct CAKeyHash {
   std::size_t operator()(const CAKey& k) const {
     return std::hash<std::string>()(k.country) ^
           (std::hash<std::string>()(k.agegrp) << 1);
-  }
-};
-
-// ---------------------------------------------------------------
-// Lookup key: agegrp only (used for parameter tables estimated
-// without a country dimension, e.g. subclinical culture probability)
-// ---------------------------------------------------------------
-struct AKey {
-  std::string agegrp;
-  bool operator==(const AKey& o) const {
-    return agegrp == o.agegrp;
-  }
-};
-
-struct AKeyHash {
-  std::size_t operator()(const AKey& k) const {
-    return std::hash<std::string>()(k.agegrp);
   }
 };
 
@@ -61,10 +45,6 @@ struct SubclinParams {
 };
 
 struct OtherSubParams {
-  double pred_prob;
-};
-
-struct SubclinCultureParams {
   double pred_prob;
 };
 
@@ -184,18 +164,6 @@ build_other_sub_map(DataFrame data) {
   return m;
 }
 
-std::unordered_map<AKey, SubclinCultureParams, AKeyHash>
-build_subclin_culture_map(DataFrame data) {
-  std::unordered_map<AKey, SubclinCultureParams, AKeyHash> m;
-  CharacterVector agegrps  = data["agegrp"];
-  NumericVector pred_prob  = data["predicted_prob"];
-  for (int i = 0; i < agegrps.size(); i++) {
-    AKey k{as<std::string>(agegrps[i])};
-    m[k] = {pred_prob[i]};
-  }
-  return m;
-}
-
 std::unordered_map<CtKey, ShigCtParams, CtKeyHash>
 build_shig_ct_map(DataFrame data) {
   std::unordered_map<CtKey, ShigCtParams, CtKeyHash> m;
@@ -254,15 +222,19 @@ inline double shrink_score(double score, double ve_max) {
 // Helper: build log-odds from a named GLM coef vector.
 // Uses named lookup so it is robust to any number of coefficients
 // and any reference level ordering.
-// extra_name  : name of the continuous predictor coefficient
-//               ("score" for gemsdef model, "gemsdef" for culture model)
+// extra_names      : names of continuous/binary predictor coefficients
+//                     beyond agegrp/country (e.g. "score" for gemsdef
+//                     model, or c("shigella_eiec", "shig.diar") for the
+//                     unified culture model)
+// extra_predictors  : corresponding predictor values, same length/order
+//                     as extra_names
 // ---------------------------------------------------------------
 inline double logodds_from_coefs(const NumericVector& coefs,
                                   const CharacterVector& coef_names,
                                   const std::string& age_group,
                                   const std::string& country,
-                                  const std::string& extra_name,
-                                  double extra_predictor) {
+                                  const std::vector<std::string>& extra_names,
+                                  const std::vector<double>& extra_predictors) {
 
   // Build a name->index map (coef vectors are tiny, ~12 elements)
   std::unordered_map<std::string, int> idx;
@@ -279,10 +251,24 @@ inline double logodds_from_coefs(const NumericVector& coefs,
   std::string country_key = "country_id" + country;
   if (idx.count(country_key)) lp += coefs[idx.at(country_key)];
 
-  // Continuous predictor
-  if (idx.count(extra_name)) lp += coefs[idx.at(extra_name)] * extra_predictor;
+  // Continuous/binary predictors beyond agegrp/country
+  for (size_t i = 0; i < extra_names.size(); i++) {
+    if (idx.count(extra_names[i])) lp += coefs[idx.at(extra_names[i])] * extra_predictors[i];
+  }
 
   return lp;
+}
+
+// Convenience overload for the common single-predictor case (gemsdef models)
+inline double logodds_from_coefs(const NumericVector& coefs,
+                                  const CharacterVector& coef_names,
+                                  const std::string& age_group,
+                                  const std::string& country,
+                                  const std::string& extra_name,
+                                  double extra_predictor) {
+  return logodds_from_coefs(coefs, coef_names, age_group, country,
+                            std::vector<std::string>{extra_name},
+                            std::vector<double>{extra_predictor});
 }
 
 // ---------------------------------------------------------------
@@ -291,7 +277,6 @@ inline double logodds_from_coefs(const NumericVector& coefs,
 DataFrame simulate_trial(int n_children, int n_months, CharacterVector countries,
                          DataFrame diarrhea_ir,
                          DataFrame shigella_sub,
-                         DataFrame shigella_sub_culture,
                          DataFrame other_sub,
                          List sev_params,
                          List other_sev_params,
@@ -318,7 +303,6 @@ DataFrame simulate_trial(int n_children, int n_months, CharacterVector countries
   auto score_map     = build_score_map(as<DataFrame>(sev_params["score_params"]));
   auto other_sc_map  = build_score_map(as<DataFrame>(other_sev_params["score_params"]));
   auto subclin_map   = build_subclin_map(shigella_sub);
-  auto subclin_cult_map = build_subclin_culture_map(shigella_sub_culture);
   auto other_sub_map = build_other_sub_map(other_sub);
   auto shig_ct_map   = build_shig_ct_map(shigella_ct);
   auto other_ct_map  = build_other_ct_map(other_ct);
@@ -376,7 +360,9 @@ DataFrame simulate_trial(int n_children, int n_months, CharacterVector countries
         shigella_diarrhea[index] = diarrhea_event(ir_shig);
         other_diarrhea[index]    = diarrhea_event(ir.ir_other);
 
-        // --- Shigella severity chain: score -> gemsdef -> culture ---
+        // --- Shigella severity chain: score -> gemsdef (culture moved below,
+        // after Ct is known, since the new unified culture model depends on
+        // the drawn Ct value rather than gemsdef status) ---
         if (shigella_diarrhea[index] == 1) {
           const auto& sp = score_map.at({country, ag});
           double drawn_score = std::round(
@@ -389,17 +375,11 @@ DataFrame simulate_trial(int n_children, int n_months, CharacterVector countries
           int s_gems = static_cast<int>(R::rbinom(1, 1.0 / (1.0 + std::exp(-lp_gems))));
           shigella_gemsmsd[index] = s_gems;
 
-          double lp_cult = logodds_from_coefs(culture_coefs, culture_names, ag, country,
-                                              "gemsdef", static_cast<double>(s_gems));
-          shigella_culture[index] = static_cast<int>(
-            R::rbinom(1, 1.0 / (1.0 + std::exp(-lp_cult))));
-
           shigella_any_severity[index] =
             (s_score >= 6 || s_gems == 1) ? "Severe" : "Mild";
         } else {
           shigella_score[index]        = NA_INTEGER;
           shigella_gemsmsd[index]      = NA_INTEGER;
-          shigella_culture[index]      = NA_INTEGER;
           shigella_any_severity[index] = NA_STRING;
         }
 
@@ -422,7 +402,7 @@ DataFrame simulate_trial(int n_children, int n_months, CharacterVector countries
           other_any_severity[index] = NA_STRING;
         }
 
-        // --- Subclinical shigella ---
+        // --- Subclinical shigella (PCR detection, no diarrhea) ---
         int prev_diarrhea = (m > 1 &&
           !IntegerVector::is_na(shigella_diarrhea[index - 1]) &&
           shigella_diarrhea[index - 1] == 1) ? 1 : 0;
@@ -435,18 +415,12 @@ DataFrame simulate_trial(int n_children, int n_months, CharacterVector countries
                                     sc_prob > 1) ? 0 :
                                     static_cast<int>(R::rbinom(1, sc_prob));
 
-        // If subclinically detected (and not already a clinical case this
-        // month), draw whether that detection is also culture positive
-        if (shigella_diarrhea[index] != 1 && shigella_subclin[index] == 1) {
-          const auto& scc = subclin_cult_map.at({ag});
-          double scc_prob = scc.pred_prob;
-          shigella_culture[index] = (NumericVector::is_na(scc_prob) ||
-                                      scc_prob < 0 || scc_prob > 1) ? 0 :
-                                      static_cast<int>(R::rbinom(1, scc_prob));
-        }
-
-        // --- Shigella Ct ---
+        // --- Shigella Ct: drawn for ANY PCR-detectable Shigella this month
+        // (clinical diarrhea OR subclinical detection) — must come before
+        // culture status since the unified culture model uses Ct directly.
         shig_ct_out[index] = NA_REAL;
+        bool shig_pcr_positive = false;
+
         if (shigella_diarrhea[index] == 1 &&
             !CharacterVector::is_na(shigella_any_severity[index])) {
           std::string sev_str = as<std::string>(shigella_any_severity[index]);
@@ -455,6 +429,7 @@ DataFrame simulate_trial(int n_children, int n_months, CharacterVector countries
             double mu_ct = (vax_status == 1) ? it->second.vax_mean_ct : it->second.mean_ct;
             shig_ct_out[index] = std::max(1.0,
               std::min(R::rnorm(mu_ct, it->second.sd_ct), 34.999));
+            shig_pcr_positive = true;
           }
         } else if (shigella_subclin[index] == 1) {
           auto it = shig_ct_map.find({country, ag, "Subclinical", "Subclinical"});
@@ -462,7 +437,25 @@ DataFrame simulate_trial(int n_children, int n_months, CharacterVector countries
             double mu_ct = (vax_status == 1) ? it->second.vax_mean_ct : it->second.mean_ct;
             shig_ct_out[index] = std::max(1.0,
               std::min(R::rnorm(mu_ct, it->second.sd_ct), 34.999));
+            shig_pcr_positive = true;
           }
+        }
+
+        // --- Shigella culture: unified model across ALL PCR-positive
+        // specimens (clinical or subclinical), predicted from agegrp,
+        // country, the drawn Ct value, and shig.diar status. Replaces the
+        // old two-path approach (gemsdef-based for clinical, agegrp-only
+        // for subclinical).
+        shigella_culture[index] = NA_INTEGER;
+        if (shig_pcr_positive) {
+          double shig_diar_flag = (shigella_diarrhea[index] == 1) ? 1.0 : 0.0;
+          double lp_cult = logodds_from_coefs(
+            culture_coefs, culture_names, ag, country,
+            std::vector<std::string>{"shigella_eiec", "shig.diar"},
+            std::vector<double>{shig_ct_out[index], shig_diar_flag}
+          );
+          shigella_culture[index] = static_cast<int>(
+            R::rbinom(1, 1.0 / (1.0 + std::exp(-lp_cult))));
         }
 
         // --- Other pathogen detection and Ct ---

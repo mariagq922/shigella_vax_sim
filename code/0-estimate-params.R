@@ -123,38 +123,11 @@ saveRDS(est.df2 %>%
           select(country_id,agegrp,prev.diarrhea,predicted_prob),
         here::here("sim param data","shigella_subclinical_prob.RDS"))
 
-# Probability of culture positivity given subclinical (PCR-detected) Shigella ----
-# Among specimens where shigella.subclin == 1 (PCR detected, no diarrhea),
-# what proportion are also culture positive (shigella_micro == 1)?
-shig.sub.culture <- shig.sub %>%
-  filter(shigella.subclin == 1) %>%
-  select(country_id, agegrp, shigella_micro) %>%
-  mutate(agegrp = relevel(factor(agegrp), ref = "12-17 months")) |> 
-  na.omit()
-
-# check cell sizes before fitting — sparse cells will need a simpler model
-shig.sub.culture %>%
-  group_by(agegrp) %>%
-  summarise(n = n(), n_culture = sum(shigella_micro), .groups = "drop") |> 
-  mutate(p_culture = n_culture/n)
-
-# by age group only, not enough data to also do by country
-m3b <- glm(shigella_micro ~ agegrp,
-           data = shig.sub.culture, family = binomial)
-summary(m3b)
-
-# Predicted probability of culture positivity given subclinical detection ----
-est.df2b <- expand.grid(
-  agegrp     = unique(shig.sub.culture$agegrp)
-)
-
-est.df2b$predicted_log_odds <- predict(m3b, est.df2b, type = "link")
-est.df2b$predicted_prob <- exp(est.df2b$predicted_log_odds) / (1 + exp(est.df2b$predicted_log_odds))
-
-saveRDS(est.df2b %>%
-          filter(agegrp %in% agegroups) %>%
-          select(agegrp, predicted_prob),
-        here::here("sim param data","shigella_subclinical_culture_prob.RDS"))
+# NOTE: subclinical culture probability is now handled by the unified
+# shigella_micro culture model below (see "Shigella severity and culture
+# probability" section), which is fit on ALL PCR-positive specimens
+# (shigella_eiec < 35), diarrhea or not, using Ct and shig.diar as
+# predictors. No separate subclinical-only model is needed.
 
 # Probability of other pathogen detections ----
 other.det <- tac %>% 
@@ -234,10 +207,23 @@ gems_params <- list(
   vcov  = vcov(glm_gems)
 )
 
-# 3. P(culture+): observed proportion by country x agegrp x gemsdef
-glm_culture <- glm(shigella_micro ~ agegrp + country_id + gemsdef,
-                data = sev.df %>% filter(shig.diar == 1),
+# 3. P(culture+): unified model across ALL PCR-positive Shigella specimens
+# (diarrhea or subclinical), using Ct value and Shigella-attributable
+# diarrhea status as predictors. Replaces the previous two-model approach
+# (gemsdef-based for clinical cases, agegrp-only for subclinical cases).
+
+# check cell sizes before fitting — shig.diar=1 vs 0 may be very unbalanced
+# within some country/agegrp strata
+sev.df %>%
+  filter(shigella_eiec < 35, !is.na(shig.diar),
+         country_id %in% countries, agegrp %in% agegroups) %>%
+  group_by(country_id, agegrp, shig.diar) %>%
+  summarise(n = n(), n_culture = sum(shigella_micro, na.rm = TRUE), .groups = "drop")
+
+glm_culture <- glm(shigella_micro ~ agegrp + country_id + shigella_eiec + shig.diar,
+                data = sev.df %>% filter(shigella_eiec < 35),
                 family = binomial)
+summary(glm_culture)
 
 culture_params <- list(
   coefs = coef(glm_culture),

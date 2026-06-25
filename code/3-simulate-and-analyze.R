@@ -69,7 +69,6 @@ for (i in seq_along(ve_params_list)) {
 
   diarrhea_ir2          <- params[["diarrhea_ir"]]
   shigella_sub2         <- params[["shigella_sub"]]
-  shigella_sub_culture2 <- params[["shigella_sub_culture"]]
   sev_params2           <- params[["sev_params"]]
   other_sev_params2     <- params[["other_sev_params"]]
   shigella_ct2          <- params[["shigella_ct"]]
@@ -108,7 +107,7 @@ for (i in seq_along(ve_params_list)) {
         source(here::here("code", "functions", "sens-spec-analysis.R"))
         source(here::here("code", "functions", "sim-analysis-functions.R"))
         raw <- simulate_trial(n_children, n_months, countries,
-                              diarrhea_ir2, shigella_sub2, shigella_sub_culture2, other_sub,
+                              diarrhea_ir2, shigella_sub2, other_sub,
                               sev_params2, other_sev_params2,
                               shigella_ct2, other_ct)
         within_sim_summarise(raw, sim_id = x)

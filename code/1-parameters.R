@@ -13,8 +13,6 @@ countries <- c("BG", "PE", "PK", "IN")
 diarrhea_ir <- readRDS(here::here("sim param data","diarrhea_incidence.RDS"))
 ## Probability of shigella subclinical infection per child month
 shigella_sub <- readRDS(here::here("sim param data","shigella_subclinical_prob.RDS"))
-## Probability of culture positivity given subclinical (PCR-detected) shigella
-shigella_sub_culture <- readRDS(here::here("sim param data","shigella_subclinical_culture_prob.RDS"))
 ## Probability of other pathogen infection per child month
 other_sub <- readRDS(here::here("sim param data","other_subclinical_prob.RDS"))
 ## Shigella severity: score mean/SD table + GLM coefs for gemsdef and culture
@@ -186,11 +184,6 @@ f.param <- function(ve_infection,
     left_join(diarrhea_ir_out, by = c("country_id", "agegrp")) %>% 
     mutate(vax_predicted_prob = (predicted_prob + (IR_shigella - vax_IR_shigella)) * (1 - ve_infection))
   
-  # Culture positivity given subclinical detection: no VE effect assumed —
-  # this reflects pathogen carriage/quantity among already-infected children,
-  # not the vaccine's effect on acquiring infection
-  shigella_sub_culture_out <- shigella_sub_culture
-  
   # Shigella severity: calibrate the linear severity-dependent shrinkage
   # parameter (ve_max) so the resulting VE against "score >= 6" diarrhea
   # equals ve_severity. The score draw itself is unaffected by vax status —
@@ -216,7 +209,6 @@ f.param <- function(ve_infection,
   return(list(
     diarrhea_ir          = diarrhea_ir_out,
     shigella_sub         = shigella_sub_out,
-    shigella_sub_culture = shigella_sub_culture_out,
     sev_params           = sev_params_out,
     other_sev_params     = other_sev_params_out,
     shigella_ct          = shigella_ct_out
