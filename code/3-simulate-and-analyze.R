@@ -23,6 +23,118 @@ message(sprintf("Settings: %d sims x %d children, chunk size %d.\n",
                 n_simulations, n_children, chunk_size))
 
 # ---------------------------------------------------------------
+# Smoke test: run ONE simulation at small scale to gut-check the output
+# before committing to the full scenario loop. Uses the "Main" scenario's
+# VE parameters but a small n_children so it runs in seconds. Inspect
+# `test_raw` (row-level simulate_trial output) and the printed summaries
+# below to sanity-check things like score/Ct distributions, event rates,
+# and that the severity/culture chain looks reasonable.
+# ---------------------------------------------------------------
+run_smoke_test <- TRUE   # set FALSE to skip and go straight to the full run
+
+if (run_smoke_test) {
+  message("Running smoke test (1 simulation, small n_children)...")
+
+  test_params <- f.param(ve_infection = 0.10, ve_disease = 0.40,
+                         ve_severity  = 0.60, ve_ct       = 0.10)
+
+  test_raw <- simulate_trial(
+    n_children = 2000, n_months, countries,
+    test_params[["diarrhea_ir"]], test_params[["shigella_sub"]], other_sub,
+    test_params[["sev_params"]], test_params[["other_sev_params"]],
+    test_params[["shigella_quantity"]], other_quantity
+  )
+
+  message(sprintf("  Smoke test produced %d rows, %d columns.", nrow(test_raw), ncol(test_raw)))
+
+  message("\n--- Column summary ---")
+  print(summary(test_raw))
+
+  message("\n--- Event rates ---")
+  print(test_raw %>%
+    summarise(
+      n_rows                = n(),
+      pct_shigella_diarrhea = mean(shigella_diarrhea, na.rm = TRUE),
+      pct_other_diarrhea    = mean(other_diarrhea, na.rm = TRUE),
+      pct_shigella_subclin  = mean(shigella_sub, na.rm = TRUE),
+      pct_vax               = mean(vax)
+    ))
+
+  message("\n--- Shigella score / gemsdef / culture, among Shigella diarrhea cases ---")
+  print(test_raw %>%
+    filter(shigella_diarrhea == 1) %>%
+    mutate(shigella_ct = 35 - 3.322 * shigella_quantity) %>%
+    summarise(
+      n             = n(),
+      mean_score    = mean(shigella_score, na.rm = TRUE),
+      pct_gemsmsd   = mean(shigella_gemsmsd, na.rm = TRUE),
+      mean_quantity = mean(shigella_quantity, na.rm = TRUE),
+      mean_ct       = mean(shigella_ct, na.rm = TRUE),
+      sd_ct         = sd(shigella_ct, na.rm = TRUE),
+      pct_culture   = mean(shigella_culture, na.rm = TRUE)
+    ))
+
+  message("\n--- Shigella quantity / culture, among subclinical detections ---")
+  print(test_raw %>%
+    filter(shigella_diarrhea != 1, shigella_sub == 1) %>%
+    mutate(shigella_ct = 35 - 3.322 * shigella_quantity) %>%
+    summarise(
+      n             = n(),
+      mean_quantity = mean(shigella_quantity, na.rm = TRUE),
+      mean_ct       = mean(shigella_ct, na.rm = TRUE),
+      sd_ct         = sd(shigella_ct, na.rm = TRUE),
+      pct_culture   = mean(shigella_culture, na.rm = TRUE)
+    ))
+
+  message("\n--- Shigella Ct by severity group (converted from simulated quantity) ---")
+  print(test_raw %>%
+    filter(!is.na(shigella_quantity)) %>%
+    mutate(
+      shigella_ct = 35 - 3.322 * shigella_quantity,
+      group = case_when(
+        shigella_diarrhea == 1 & (shigella_score >= 6 | shigella_gemsmsd == 1) ~ "Diarrhea - Severe",
+        shigella_diarrhea == 1                                                  ~ "Diarrhea - Mild",
+        TRUE                                                                    ~ "Subclinical"
+      )
+    ) %>%
+    group_by(group) %>%
+    summarise(
+      n             = n(),
+      mean_quantity = mean(shigella_quantity), sd_quantity = sd(shigella_quantity),
+      mean_ct       = mean(shigella_ct),        sd_ct       = sd(shigella_ct),
+      min_ct        = min(shigella_ct),         max_ct      = max(shigella_ct),
+      .groups = "drop"
+    ))
+
+  message("\n--- Other pathogen detection / quantity / Ct ---")
+  print(test_raw %>%
+    filter(other_inf == 1) %>%
+    mutate(other_ct = 35 - 3.322 * other_quantity) %>%
+    summarise(
+      n                   = n(),
+      pct_other_inf       = mean(other_inf, na.rm = TRUE),
+      mean_quantity_other = mean(other_quantity, na.rm = TRUE),
+      mean_ct_other       = mean(other_ct, na.rm = TRUE),
+      sd_ct_other         = sd(other_ct, na.rm = TRUE),
+      min_ct_other        = min(other_ct, na.rm = TRUE),
+      max_ct_other        = max(other_ct, na.rm = TRUE)
+    ))
+
+  message("\nSmoke test complete — inspect test_raw / printed summaries above before proceeding.\n")
+
+  # Clear the ve_max calibration cache populated by the smoke test's
+  # f.param() call above. Without this, the real scenario loop's first
+  # encounter with ve_severity = 0.60 (the "Main" scenario) would silently
+  # reuse the smoke test's calibration instead of running its own — the
+  # cache is meant to guarantee identical ve_max ACROSS scenarios that
+  # share a target, not to be seeded by an unrelated test run.
+  rm(list = ls(.ve_max_cache), envir = .ve_max_cache)
+  message("Cleared ve_max cache populated during smoke test.\n")
+}
+
+rm(test_raw)
+
+# ---------------------------------------------------------------
 # VE scenario definitions
 # ---------------------------------------------------------------
 ve_params_list <- list(
