@@ -215,8 +215,7 @@ gems_params <- list(
 # check cell sizes before fitting — shig.diar=1 vs 0 may be very unbalanced
 # within some country/agegrp strata
 sev.df %>%
-  filter(shigella_eiec < 35, !is.na(shig.diar),
-         country_id %in% countries, agegrp %in% agegroups) %>%
+  filter(shigella_eiec < 35) %>%
   group_by(country_id, agegrp, shig.diar) %>%
   summarise(n = n(), n_culture = sum(shigella_micro, na.rm = TRUE), .groups = "drop")
 
@@ -277,11 +276,18 @@ other_sev_params <- list(
 
 saveRDS(other_sev_params, here::here("sim param data","other_severity.RDS"))
 
-# Shigella Ct distribution ----
+# Shigella pathogen quantity distribution ----
+# Simulating quantity rather than Ct directly avoids needing to truncate Ct
+# at an artificial ceiling (e.g. 34.999) — quantity has a natural lower
+# bound at 0 (no truncation needed elsewhere) and is converted to Ct only
+# when needed (e.g. as a predictor in the culture model).
+# Conversion: Ct = 35 - 3.322 * quantity  <=>  quantity = (35 - Ct) / 3.322
+# Since this filter requires shigella_eiec < 35, quantity > 0 always holds.
 
 ct.df <- sev.df %>% 
   filter(shigella_eiec < 35) %>% 
   mutate(
+    quantity = (35 - shigella_eiec) / 3.322,
     shigella_type = ifelse(shig.diar == 1, "Diarrhea", "Subclinical"),
     severity = case_when(
       shig.diar == 1 & (score >= 6 | gemsdef == 1) ~ "Severe",
@@ -290,74 +296,55 @@ ct.df <- sev.df %>%
     )
   )
 
-# Fit a linear mixed model
-ct_model <- lmer(shigella_eiec ~ country_id + agegrp + severity + (1 | country_id:agegrp), 
-                 data = ct.df)
+# Fit a linear mixed model directly on quantity (not Ct then converted),
+# so the model estimates the distribution on the scale we actually simulate
+quantity_model <- lmer(quantity ~ country_id + agegrp + severity + (1 | country_id:agegrp), 
+                       data = ct.df)
 
-# Get predictions for mean Ct values
+# Get predictions for mean quantity values
 pred_df <- ct.df %>%
   distinct(country_id, agegrp, severity) %>%
-  mutate(mean_ct = predict(ct_model, newdata = ., re.form = NA))  # Exclude random effects for fixed estimates
+  mutate(mean_quantity = predict(quantity_model, newdata = ., re.form = NA))  # Exclude random effects for fixed estimates
 
 # Estimate standard deviation (residual variability)
-sd_resid <- sigma(ct_model)  # Residual standard deviation
+sd_resid <- sigma(quantity_model)  # Residual standard deviation
 
 # Merge with dataset
-ct.dist <- pred_df %>%
-  mutate(sd_ct = sd_resid) %>%  # Assume same residual SD across groups
+quantity.dist <- pred_df %>%
+  mutate(sd_quantity = sd_resid) %>%  # Assume same residual SD across groups
   left_join(ct.df %>% count(country_id, agegrp, severity), by = c("country_id", "agegrp", "severity"))
 
 # Display results
-ct.dist
+quantity.dist
 
-saveRDS(ct.dist %>%
+saveRDS(quantity.dist %>%
           filter(country_id %in% countries,
                  agegrp %in% agegroups) %>%
           mutate(shigella_type = ifelse(severity == "Subclinical",
                                         "Subclinical","Diarrhea")) %>% 
-          select(country_id,agegrp,shigella_type,severity,mean_ct,sd_ct,n),
-        here::here("sim param data","shigella_ct.RDS"))
+          select(country_id,agegrp,shigella_type,severity,mean_quantity,sd_quantity,n),
+        here::here("sim param data","shigella_quantity.RDS"))
 
-# Other Ct distribution ----
-
-other.ct.dist2 <- tac %>% 
-  mutate(diarrhea = ifelse(stooltype == "D1",1,0)) %>% 
-  select(country_id,pid,sid,agedays,diarrhea,adenovirus_40_41,
-         astrovirus,campylobacter_jejuni_coli,cryptosporidium,
-         ST_ETEC,norovirus_gii,rotavirus,sapovirus,tEPEC) %>% 
-  pivot_longer(cols = adenovirus_40_41:tEPEC,
-               names_to = "pathogen",
-               values_to = "ct") %>% 
-  na.omit(.) %>% 
-  group_by(sid) %>% 
-  filter(ct == min(ct)) %>% 
-  select(-pathogen) %>% 
-  distinct() %>% 
-  ungroup() %>% 
-  mutate(agemonths = floor(agedays/30.5),
-         agegrp = case_when(agemonths<6 ~ "0-5 months",
-                            agemonths>=6 & agemonths<12 ~ "6-11 months",
-                            agemonths>=12 & agemonths<18 ~ "12-17 months",
-                            agemonths>=18 ~ "18-24 months")) %>% 
-  group_by(country_id,agegrp,diarrhea) %>% 
-  summarise(mean_ct = mean(ct),
-            sd_ct = sd(ct),
-            n = n())
+# Other pathogen quantity distribution ----
+# Same rationale as Shigella: simulate quantity rather than Ct directly to
+# avoid needing to truncate Ct at an artificial ceiling. Same conversion
+# formula is used across all pathogens: Ct = 35 - 3.322 * quantity.
 
 pathogens <- c("adenovirus_40_41", "astrovirus", "campylobacter_jejuni_coli", 
                "cryptosporidium", "ST_ETEC", "norovirus_gii", "rotavirus", 
                "sapovirus", "tEPEC")
 
-other.ct.dist <- tac %>% 
+other.quantity.dist <- tac %>% 
   mutate(diarrhea = ifelse(stooltype == "D1", 1, 0)) %>% 
   select(country_id, pid, sid, agedays, diarrhea, all_of(pathogens)) %>% 
   pivot_longer(cols = all_of(pathogens), 
                names_to = "pathogen", 
                values_to = "ct") %>% 
   na.omit() %>%  # Remove missing Ct values
+  mutate(quantity = (35 - ct) / 3.322) %>% 
   group_by(sid) %>% 
-  filter(ct == min(ct)) %>%  # Keep the lowest Ct value per sample
-  select(-pathogen) %>% 
+  filter(quantity == max(quantity)) %>%  # Keep the highest-quantity pathogen per sample (equivalent to lowest Ct)
+  select(-pathogen, -ct) %>% 
   distinct() %>% 
   ungroup() %>% 
   mutate(
@@ -370,28 +357,28 @@ other.ct.dist <- tac %>%
     )
   )
 
-# Fit a linear mixed-effects model (LMM)
-lmm_ct <- lmer(ct ~ agegrp * diarrhea + (1 | country_id), data = other.ct.dist)
+# Fit a linear mixed-effects model (LMM) directly on quantity
+lmm_quantity <- lmer(quantity ~ agegrp * diarrhea + (1 | country_id), data = other.quantity.dist)
 
 # Generate predictions for each row before summarizing
-other.ct.dist <- other.ct.dist %>%
-  mutate(mean_ct = predict(lmm_ct, newdata = ., type = "response"))
+other.quantity.dist <- other.quantity.dist %>%
+  mutate(mean_quantity = predict(lmm_quantity, newdata = ., type = "response"))
 
 # Now summarize by country, age group, and diarrhea status
-ct_estimates <- other.ct.dist %>%
+quantity_estimates <- other.quantity.dist %>%
   group_by(country_id, agegrp, diarrhea) %>%
   summarise(
-    mean_ct = mean(mean_ct),  # Average predicted Ct
-    sd_ct = sd(ct),           # Standard deviation of observed Ct values
-    n = n(),                  # Sample size
+    mean_quantity = mean(mean_quantity),  # Average predicted quantity
+    sd_quantity = sd(quantity),           # Standard deviation of observed quantity values
+    n = n(),                              # Sample size
     .groups = "drop"
   )
 
 # View results
-ct_estimates
+quantity_estimates
 
-saveRDS(ct_estimates %>%
+saveRDS(quantity_estimates %>%
           filter(country_id %in% countries,
                  agegrp %in% agegroups) %>%
-          select(country_id,agegrp,diarrhea,mean_ct,sd_ct,n),
-        here::here("sim param data","other_ct.RDS"))
+          select(country_id,agegrp,diarrhea,mean_quantity,sd_quantity,n),
+        here::here("sim param data","other_quantity.RDS"))

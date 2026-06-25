@@ -71,7 +71,7 @@ for (i in seq_along(ve_params_list)) {
   shigella_sub2         <- params[["shigella_sub"]]
   sev_params2           <- params[["sev_params"]]
   other_sev_params2     <- params[["other_sev_params"]]
-  shigella_ct2          <- params[["shigella_ct"]]
+  shigella_quantity2    <- params[["shigella_quantity"]]
 
   super_true_ve <- as.character(ve$ve_disease)
 
@@ -109,7 +109,7 @@ for (i in seq_along(ve_params_list)) {
         raw <- simulate_trial(n_children, n_months, countries,
                               diarrhea_ir2, shigella_sub2, other_sub,
                               sev_params2, other_sev_params2,
-                              shigella_ct2, other_ct)
+                              shigella_quantity2, other_quantity)
         within_sim_summarise(raw, sim_id = x)
       }
     )

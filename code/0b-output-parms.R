@@ -11,8 +11,8 @@ shigella_sub <- readRDS(here::here("sim param data", "shigella_subclinical_prob.
 other_sub    <- readRDS(here::here("sim param data", "other_subclinical_prob.RDS"))
 sev_params       <- readRDS(here::here("sim param data", "shigella_severity.RDS"))
 other_sev_params <- readRDS(here::here("sim param data", "other_severity.RDS"))
-shigella_ct  <- readRDS(here::here("sim param data", "shigella_ct.RDS"))
-other_ct     <- readRDS(here::here("sim param data", "other_ct.RDS"))
+shigella_quantity <- readRDS(here::here("sim param data", "shigella_quantity.RDS"))
+other_quantity <- readRDS(here::here("sim param data", "other_quantity.RDS"))
 
 # incidence rates ----
 ir.tbl <- diarrhea_ir %>%
@@ -135,27 +135,27 @@ culture.tbl <- expand.grid(
   ungroup() %>%
   select(country_id, agegrp, parm, val)
 
-# shigella Ct ----
-shig.ct.tbl <- shigella_ct %>%
+# shigella pathogen quantity ----
+shig.quantity.tbl <- shigella_quantity %>%
   mutate(parm = case_when(
-           shigella_type == "Subclinical" ~ "Subclinical Shigella Ct (mean, sd)",
-           severity == "Mild"             ~ "Mild Shigella diarrhea Ct (mean, sd)",
-           severity == "Severe"           ~ "Severe Shigella diarrhea Ct (mean, sd)"),
-         parm = factor(parm, levels = c("Subclinical Shigella Ct (mean, sd)",
-                                        "Mild Shigella diarrhea Ct (mean, sd)",
-                                        "Severe Shigella diarrhea Ct (mean, sd)")),
-         val  = paste0(sprintf("%.2f", mean_ct),
-                       " (", sprintf("%.2f", sd_ct), ")")) %>%
+           shigella_type == "Subclinical" ~ "Subclinical Shigella quantity (mean, sd)",
+           severity == "Mild"             ~ "Mild Shigella diarrhea quantity (mean, sd)",
+           severity == "Severe"           ~ "Severe Shigella diarrhea quantity (mean, sd)"),
+         parm = factor(parm, levels = c("Subclinical Shigella quantity (mean, sd)",
+                                        "Mild Shigella diarrhea quantity (mean, sd)",
+                                        "Severe Shigella diarrhea quantity (mean, sd)")),
+         val  = paste0(sprintf("%.2f", mean_quantity),
+                       " (", sprintf("%.2f", sd_quantity), ")")) %>%
   arrange(country_id, agegrp, parm) %>%
   select(country_id, agegrp, parm, val)
 
-# other Ct ----
-other.ct.tbl <- other_ct %>%
+# other pathogen quantity ----
+other.quantity.tbl <- other_quantity %>%
   mutate(parm = ifelse(diarrhea == 1,
-                       "Other pathogen Ct, during diarrhea (mean, sd)",
-                       "Other pathogen Ct, not during diarrhea (mean, sd)"),
-         val  = paste0(sprintf("%.2f", mean_ct),
-                       " (", sprintf("%.2f", sd_ct), ")")) %>%
+                       "Other pathogen quantity, during diarrhea (mean, sd)",
+                       "Other pathogen quantity, not during diarrhea (mean, sd)"),
+         val  = paste0(sprintf("%.2f", mean_quantity),
+                       " (", sprintf("%.2f", sd_quantity), ")")) %>%
   select(country_id, agegrp, parm, val)
 
 # join all ----
@@ -167,8 +167,8 @@ all.parms <- ir.tbl %>%
   add_row(shig.gems.tbl) %>%
   add_row(other.gems.tbl) %>%
   add_row(culture.tbl) %>%
-  add_row(shig.ct.tbl) %>%
-  add_row(other.ct.tbl) %>%
+  add_row(shig.quantity.tbl) %>%
+  add_row(other.quantity.tbl) %>%
   filter(agegrp %in% age_groups & country_id %in% countries) %>%
   arrange(country_id, agegrp) %>%
   pivot_wider(names_from = c("country_id", "agegrp"), values_from = "val")

@@ -37,13 +37,25 @@ simulate_gemsdef <- function(gems_params, score, age_group, country) {
   rbinom(1, 1, plogis(lp))
 }
 
+# convert simulated pathogen quantity to Ct for use as a predictor in the
+# culture model (which was fit on Ct directly: shigella_micro ~ ... +
+# shigella_eiec + shig.diar). Quantity is simulated rather than Ct itself
+# so that no artificial truncation near the Ct=35 detection ceiling is
+# needed — quantity only needs a natural lower bound at 0.
+# Conversion: Ct = 35 - 3.322 * quantity (inverse of quantity = (35-Ct)/3.322
+# used when estimating shigella_quantity.RDS in 0-estimate-params.R)
+quantity_to_ct <- function(quantity) {
+  35 - 3.322 * quantity
+}
+
 # simulate Shigella culture positivity from the unified logistic regression
 # GLM coefs. Used for ANY PCR-positive Shigella specimen (clinical diarrhea
-# or subclinical detection), predicted from agegrp, country, the drawn Ct
-# value (shigella_eiec), and whether the episode is Shigella-attributable
-# diarrhea (shig.diar). Replaces the old two-path approach (gemsdef-based
-# for clinical cases, agegrp-only for subclinical cases).
-simulate_culture <- function(culture_params, ct_value, shig_diar, age_group, country) {
+# or subclinical detection), predicted from agegrp, country, the drawn
+# pathogen quantity (converted to Ct), and whether the episode is
+# Shigella-attributable diarrhea (shig.diar). Replaces the old two-path
+# approach (gemsdef-based for clinical cases, agegrp-only for subclinical).
+simulate_culture <- function(culture_params, quantity, shig_diar, age_group, country) {
+  ct_value <- quantity_to_ct(quantity)
   lp <- logodds_from_coefs(culture_params$coefs, age_group, country,
                             extra_name = c("shigella_eiec", "shig.diar"),
                             extra_predictor = c(ct_value, shig_diar))
@@ -93,19 +105,29 @@ logodds_from_coefs <- function(coefs, age_group, country,
   unname(lp)
 }
 
-# assign Ct value to shigella infection
-assign_shig_ct <- function(data, vax_status, age_group, country, type, severity) {
+# simulate pathogen quantity for a Shigella infection. Quantity is clamped
+# only at a strict lower bound (>0, enforced via a small positive floor)
+# since simulating an actual infection implies quantity > 0; no upper
+# bound is needed (unlike the old Ct-based approach which needed an
+# artificial cap at 34.999 near the Ct=35 detection ceiling).
+assign_shig_quantity <- function(data, vax_status, age_group, country, type, severity) {
   row <- data[data$country_id == country & data$agegrp == age_group &
                 data$shigella_type == type & data$severity == severity, ]
-  mu  <- if (vax_status == 1) row$vax_mean_ct else row$mean_ct
-  pmin(pmax(rnorm(1, mu, row$sd_ct), 1), 34.999)
+  mu  <- if (vax_status == 1) row$vax_mean_quantity else row$mean_quantity
+  pmax(rnorm(1, mu, row$sd_quantity), 1e-6)
 }
 
-# assign Ct value to other pathogen infection
-assign_other_ct <- function(data, age_group, country, diarrhea) {
+# simulate pathogen quantity for an other-pathogen infection. Quantity is
+# clamped only at a strict lower bound (>0, enforced via a small positive
+# floor) since simulating an actual infection implies quantity > 0; no
+# upper bound is needed (unlike the old Ct-based approach which needed an
+# artificial cap at 34.999 near the Ct=35 detection ceiling). Same
+# conversion formula (Ct = 35 - 3.322*quantity) is used across all
+# pathogens, including Shigella.
+assign_other_quantity <- function(data, age_group, country, diarrhea) {
   row <- data[data$country_id == country & data$agegrp == age_group &
                 data$diarrhea == diarrhea, ]
-  pmin(pmax(rnorm(1, row$mean_ct, row$sd_ct), 1), 34.999)
+  pmax(rnorm(1, row$mean_quantity, row$sd_quantity), 1e-6)
 }
 
 # detecting subclinical shigella
@@ -128,7 +150,7 @@ simulate_trial <- function(n_children, n_months, countries,
                            shigella_sub, other_sub,
                            sev_params,
                            other_sev_params,
-                           shigella_ct, other_ct) {
+                           shigella_quantity, other_quantity) {
 
   # unpack severity parameter objects
   shig_score_params  <- sev_params$score_params
@@ -211,15 +233,16 @@ simulate_trial <- function(n_children, n_months, countries,
                                        prev.diarrhea)) %>%
     ungroup()
 
-  # shigella Ct: drawn for ANY PCR-detectable Shigella this month (clinical
-  # diarrhea OR subclinical detection) — must come before culture status
-  # since the unified culture model uses Ct directly.
+  # shigella pathogen quantity: drawn for ANY PCR-detectable Shigella this
+  # month (clinical diarrhea OR subclinical detection) — must come before
+  # culture status since the unified culture model uses Ct (converted from
+  # quantity) directly.
   trial <- trial %>%
     rowwise() %>%
-    mutate(shigella_ct = case_when(
-      shigella_diarrhea == 1 ~ assign_shig_ct(shigella_ct, vax, agegrp, country_id,
+    mutate(shigella_quantity = case_when(
+      shigella_diarrhea == 1 ~ assign_shig_quantity(shigella_quantity, vax, agegrp, country_id,
                                                "Diarrhea", shigella_any_severity),
-      shigella_sub      == 1 ~ assign_shig_ct(shigella_ct, vax, agegrp, country_id,
+      shigella_sub      == 1 ~ assign_shig_quantity(shigella_quantity, vax, agegrp, country_id,
                                                "Subclinical", "Subclinical"),
       TRUE                   ~ NA_real_
     )) %>%
@@ -227,27 +250,28 @@ simulate_trial <- function(n_children, n_months, countries,
 
   # shigella culture: unified model across ALL PCR-positive specimens
   # (clinical or subclinical), predicted from agegrp, country, the drawn
-  # Ct value, and shig.diar status. Replaces the old two-path approach
-  # (gemsdef-based for clinical, agegrp-only for subclinical).
+  # Ct value (converted from quantity), and shig.diar status. Replaces the
+  # old two-path approach (gemsdef-based for clinical, agegrp-only for
+  # subclinical).
   trial <- trial %>%
     rowwise() %>%
     mutate(
       shig_pcr_positive = (shigella_diarrhea == 1) | (shigella_sub == 1),
       shig_diar_flag    = ifelse(shigella_diarrhea == 1, 1, 0),
       shigella_culture  = if (shig_pcr_positive)
-        simulate_culture(culture_params, shigella_ct, shig_diar_flag, agegrp, country_id)
+        simulate_culture(culture_params, shigella_quantity, shig_diar_flag, agegrp, country_id)
       else NA_integer_
     ) %>%
     select(-shig_pcr_positive, -shig_diar_flag) %>%
     ungroup()
 
-  # other pathogen detection and Ct
+  # other pathogen detection and quantity
   trial <- trial %>%
     rowwise() %>%
     mutate(
       other_inf = other_det(other_sub, agegrp, country_id),
-      other_ct  = if (!is.na(other_inf) && other_inf == 1)
-        assign_other_ct(other_ct, agegrp, country_id, other_diarrhea)
+      other_quantity = if (!is.na(other_inf) && other_inf == 1)
+        assign_other_quantity(other_quantity, agegrp, country_id, other_diarrhea)
       else NA_real_
     ) %>%
     ungroup()

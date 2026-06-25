@@ -48,19 +48,19 @@ struct OtherSubParams {
   double pred_prob;
 };
 
-// Ct lookup key: country x agegrp x shigella_type x severity
-struct CtKey {
+// Quantity lookup key: country x agegrp x shigella_type x severity
+struct QtyKey {
   std::string country;
   std::string agegrp;
   std::string shigella_type;
   std::string severity;
-  bool operator==(const CtKey& o) const {
+  bool operator==(const QtyKey& o) const {
     return country == o.country && agegrp == o.agegrp &&
            shigella_type == o.shigella_type && severity == o.severity;
   }
 };
-struct CtKeyHash {
-  std::size_t operator()(const CtKey& k) const {
+struct QtyKeyHash {
+  std::size_t operator()(const QtyKey& k) const {
     size_t h = std::hash<std::string>()(k.country);
     h ^= std::hash<std::string>()(k.agegrp)        << 1;
     h ^= std::hash<std::string>()(k.shigella_type) << 2;
@@ -68,31 +68,31 @@ struct CtKeyHash {
     return h;
   }
 };
-struct ShigCtParams {
-  double mean_ct;
-  double vax_mean_ct;
-  double sd_ct;
+struct ShigQtyParams {
+  double mean_quantity;
+  double vax_mean_quantity;
+  double sd_quantity;
 };
 
-// Other Ct lookup key: country x agegrp x diarrhea(0/1)
-struct OtherCtKey {
+// Other pathogen quantity lookup key: country x agegrp x diarrhea(0/1)
+struct OtherQtyKey {
   std::string country;
   std::string agegrp;
   int diarrhea;
-  bool operator==(const OtherCtKey& o) const {
+  bool operator==(const OtherQtyKey& o) const {
     return country == o.country && agegrp == o.agegrp && diarrhea == o.diarrhea;
   }
 };
-struct OtherCtKeyHash {
-  std::size_t operator()(const OtherCtKey& k) const {
+struct OtherQtyKeyHash {
+  std::size_t operator()(const OtherQtyKey& k) const {
     return std::hash<std::string>()(k.country) ^
           (std::hash<std::string>()(k.agegrp) << 1) ^
           (std::hash<int>()(k.diarrhea) << 2);
   }
 };
-struct OtherCtParams {
-  double mean_ct;
-  double sd_ct;
+struct OtherQtyParams {
+  double mean_quantity;
+  double sd_quantity;
 };
 
 // ---------------------------------------------------------------
@@ -164,36 +164,36 @@ build_other_sub_map(DataFrame data) {
   return m;
 }
 
-std::unordered_map<CtKey, ShigCtParams, CtKeyHash>
-build_shig_ct_map(DataFrame data) {
-  std::unordered_map<CtKey, ShigCtParams, CtKeyHash> m;
+std::unordered_map<QtyKey, ShigQtyParams, QtyKeyHash>
+build_shig_quantity_map(DataFrame data) {
+  std::unordered_map<QtyKey, ShigQtyParams, QtyKeyHash> m;
   CharacterVector country_ids    = data["country_id"];
   CharacterVector agegrps        = data["agegrp"];
   CharacterVector shigella_types = data["shigella_type"];
   CharacterVector severities     = data["severity"];
-  NumericVector mean_ct          = data["mean_ct"];
-  NumericVector sd_ct            = data["sd_ct"];
-  NumericVector vax_mean_ct      = data["vax_mean_ct"];
+  NumericVector mean_quantity      = data["mean_quantity"];
+  NumericVector sd_quantity        = data["sd_quantity"];
+  NumericVector vax_mean_quantity  = data["vax_mean_quantity"];
   for (int i = 0; i < country_ids.size(); i++) {
-    CtKey k{as<std::string>(country_ids[i]), as<std::string>(agegrps[i]),
+    QtyKey k{as<std::string>(country_ids[i]), as<std::string>(agegrps[i]),
             as<std::string>(shigella_types[i]), as<std::string>(severities[i])};
-    m[k] = {mean_ct[i], vax_mean_ct[i], sd_ct[i]};
+    m[k] = {mean_quantity[i], vax_mean_quantity[i], sd_quantity[i]};
   }
   return m;
 }
 
-std::unordered_map<OtherCtKey, OtherCtParams, OtherCtKeyHash>
-build_other_ct_map(DataFrame data) {
-  std::unordered_map<OtherCtKey, OtherCtParams, OtherCtKeyHash> m;
+std::unordered_map<OtherQtyKey, OtherQtyParams, OtherQtyKeyHash>
+build_other_quantity_map(DataFrame data) {
+  std::unordered_map<OtherQtyKey, OtherQtyParams, OtherQtyKeyHash> m;
   CharacterVector country_ids = data["country_id"];
   CharacterVector agegrps     = data["agegrp"];
   IntegerVector diarrhea_vec  = data["diarrhea"];
-  NumericVector mean_ct       = data["mean_ct"];
-  NumericVector sd_ct         = data["sd_ct"];
+  NumericVector mean_quantity = data["mean_quantity"];
+  NumericVector sd_quantity   = data["sd_quantity"];
   for (int i = 0; i < country_ids.size(); i++) {
-    OtherCtKey k{as<std::string>(country_ids[i]), as<std::string>(agegrps[i]),
+    OtherQtyKey k{as<std::string>(country_ids[i]), as<std::string>(agegrps[i]),
                  diarrhea_vec[i]};
-    m[k] = {mean_ct[i], sd_ct[i]};
+    m[k] = {mean_quantity[i], sd_quantity[i]};
   }
   return m;
 }
@@ -216,6 +216,19 @@ inline double shrink_score(double score, double ve_max) {
   double ve_at_score = ve_max * (score - 1.0) / 11.0;
   double shrunk       = score * (1.0 - ve_at_score);
   return std::round(std::min(std::max(shrunk, 1.0), 12.0));
+}
+
+// ---------------------------------------------------------------
+// Convert simulated pathogen quantity to Ct for use as a predictor in the
+// culture model (which was fit on Ct directly: shigella_micro ~ ... +
+// shigella_eiec + shig.diar). Quantity is simulated rather than Ct itself
+// so that no artificial truncation near the Ct=35 detection ceiling is
+// needed — quantity only needs a natural lower bound at 0.
+// Conversion: Ct = 35 - 3.322 * quantity  (inverse of quantity = (35-Ct)/3.322
+// used when estimating shigella_quantity.RDS in 0-estimate-params.R)
+// ---------------------------------------------------------------
+inline double quantity_to_ct(double quantity) {
+  return 35.0 - 3.322 * quantity;
 }
 
 // ---------------------------------------------------------------
@@ -280,8 +293,8 @@ DataFrame simulate_trial(int n_children, int n_months, CharacterVector countries
                          DataFrame other_sub,
                          List sev_params,
                          List other_sev_params,
-                         DataFrame shigella_ct,
-                         DataFrame other_ct) {
+                         DataFrame shigella_quantity,
+                         DataFrame other_quantity) {
 
   // --- Unpack GLM coef vectors and their names (tiny, just copy once) ---
   List      gems_params    = as<List>(sev_params["gems_params"]);
@@ -304,8 +317,8 @@ DataFrame simulate_trial(int n_children, int n_months, CharacterVector countries
   auto other_sc_map  = build_score_map(as<DataFrame>(other_sev_params["score_params"]));
   auto subclin_map   = build_subclin_map(shigella_sub);
   auto other_sub_map = build_other_sub_map(other_sub);
-  auto shig_ct_map   = build_shig_ct_map(shigella_ct);
-  auto other_ct_map  = build_other_ct_map(other_ct);
+  auto shig_qty_map  = build_shig_quantity_map(shigella_quantity);
+  auto other_qty_map = build_other_quantity_map(other_quantity);
 
   // Calibrated severity-dependent VE shrinkage parameter (single scalar,
   // computed once per scenario in f.param() / calibrate_ve_max()).
@@ -332,9 +345,9 @@ DataFrame simulate_trial(int n_children, int n_months, CharacterVector countries
   IntegerVector   other_gemsmsd(n_rows);
   CharacterVector other_any_severity(n_rows);
   IntegerVector   shigella_subclin(n_rows);
-  DoubleVector    shig_ct_out(n_rows);
+  DoubleVector    shig_quantity_out(n_rows);
   IntegerVector   other_inf(n_rows);
-  DoubleVector    oth_ct_out(n_rows);
+  DoubleVector    other_quantity_out(n_rows);
 
   int index = 0;
 
@@ -415,60 +428,68 @@ DataFrame simulate_trial(int n_children, int n_months, CharacterVector countries
                                     sc_prob > 1) ? 0 :
                                     static_cast<int>(R::rbinom(1, sc_prob));
 
-        // --- Shigella Ct: drawn for ANY PCR-detectable Shigella this month
-        // (clinical diarrhea OR subclinical detection) — must come before
-        // culture status since the unified culture model uses Ct directly.
-        shig_ct_out[index] = NA_REAL;
+        // --- Shigella pathogen quantity: drawn for ANY PCR-detectable
+        // Shigella this month (clinical diarrhea OR subclinical detection)
+        // — must come before culture status since the unified culture
+        // model uses Ct (converted from quantity) directly. Quantity is
+        // clamped only at a strict lower bound (>0, enforced via a small
+        // positive floor) since simulating an actual infection implies
+        // quantity > 0; no upper bound is needed.
+        shig_quantity_out[index] = NA_REAL;
         bool shig_pcr_positive = false;
 
         if (shigella_diarrhea[index] == 1 &&
             !CharacterVector::is_na(shigella_any_severity[index])) {
           std::string sev_str = as<std::string>(shigella_any_severity[index]);
-          auto it = shig_ct_map.find({country, ag, "Diarrhea", sev_str});
-          if (it != shig_ct_map.end()) {
-            double mu_ct = (vax_status == 1) ? it->second.vax_mean_ct : it->second.mean_ct;
-            shig_ct_out[index] = std::max(1.0,
-              std::min(R::rnorm(mu_ct, it->second.sd_ct), 34.999));
+          auto it = shig_qty_map.find({country, ag, "Diarrhea", sev_str});
+          if (it != shig_qty_map.end()) {
+            double mu_qty = (vax_status == 1) ? it->second.vax_mean_quantity : it->second.mean_quantity;
+            double drawn_qty = R::rnorm(mu_qty, it->second.sd_quantity);
+            shig_quantity_out[index] = std::max(1e-6, drawn_qty);
             shig_pcr_positive = true;
           }
         } else if (shigella_subclin[index] == 1) {
-          auto it = shig_ct_map.find({country, ag, "Subclinical", "Subclinical"});
-          if (it != shig_ct_map.end()) {
-            double mu_ct = (vax_status == 1) ? it->second.vax_mean_ct : it->second.mean_ct;
-            shig_ct_out[index] = std::max(1.0,
-              std::min(R::rnorm(mu_ct, it->second.sd_ct), 34.999));
+          auto it = shig_qty_map.find({country, ag, "Subclinical", "Subclinical"});
+          if (it != shig_qty_map.end()) {
+            double mu_qty = (vax_status == 1) ? it->second.vax_mean_quantity : it->second.mean_quantity;
+            double drawn_qty = R::rnorm(mu_qty, it->second.sd_quantity);
+            shig_quantity_out[index] = std::max(1e-6, drawn_qty);
             shig_pcr_positive = true;
           }
         }
 
         // --- Shigella culture: unified model across ALL PCR-positive
         // specimens (clinical or subclinical), predicted from agegrp,
-        // country, the drawn Ct value, and shig.diar status. Replaces the
-        // old two-path approach (gemsdef-based for clinical, agegrp-only
-        // for subclinical).
+        // country, the drawn Ct value (converted from quantity), and
+        // shig.diar status. Replaces the old two-path approach
+        // (gemsdef-based for clinical, agegrp-only for subclinical).
         shigella_culture[index] = NA_INTEGER;
         if (shig_pcr_positive) {
           double shig_diar_flag = (shigella_diarrhea[index] == 1) ? 1.0 : 0.0;
+          double ct_for_culture = quantity_to_ct(shig_quantity_out[index]);
           double lp_cult = logodds_from_coefs(
             culture_coefs, culture_names, ag, country,
             std::vector<std::string>{"shigella_eiec", "shig.diar"},
-            std::vector<double>{shig_ct_out[index], shig_diar_flag}
+            std::vector<double>{ct_for_culture, shig_diar_flag}
           );
           shigella_culture[index] = static_cast<int>(
             R::rbinom(1, 1.0 / (1.0 + std::exp(-lp_cult))));
         }
 
-        // --- Other pathogen detection and Ct ---
+        // --- Other pathogen detection and quantity ---
+        // Quantity drawn directly (no Ct truncation needed) — same rationale
+        // as Shigella: a strict lower bound (>0) is enforced since simulating
+        // an actual infection implies quantity > 0, with no upper bound.
         const auto& os = other_sub_map.at({country, ag});
         other_inf[index] = NumericVector::is_na(os.pred_prob) ? NA_INTEGER :
                            static_cast<int>(R::rbinom(1, os.pred_prob));
-        oth_ct_out[index] = NA_REAL;
+        other_quantity_out[index] = NA_REAL;
         if (!IntegerVector::is_na(other_inf[index]) && other_inf[index] == 1 &&
             !IntegerVector::is_na(other_diarrhea[index])) {
-          auto it = other_ct_map.find({country, ag, other_diarrhea[index]});
-          if (it != other_ct_map.end()) {
-            oth_ct_out[index] = std::max(1.0,
-              std::min(R::rnorm(it->second.mean_ct, it->second.sd_ct), 34.999));
+          auto it = other_qty_map.find({country, ag, other_diarrhea[index]});
+          if (it != other_qty_map.end()) {
+            double drawn_qty = R::rnorm(it->second.mean_quantity, it->second.sd_quantity);
+            other_quantity_out[index] = std::max(1e-6, drawn_qty);
           }
         }
 
@@ -493,8 +514,8 @@ DataFrame simulate_trial(int n_children, int n_months, CharacterVector countries
     Named("other_gemsmsd")         = other_gemsmsd,
     Named("other_any_severity")    = other_any_severity,
     Named("shigella_sub")          = shigella_subclin,
-    Named("shigella_ct")           = shig_ct_out,
+    Named("shigella_quantity")     = shig_quantity_out,
     Named("other_inf")             = other_inf,
-    Named("other_ct")              = oth_ct_out
+    Named("other_quantity")        = other_quantity_out
   );
 }

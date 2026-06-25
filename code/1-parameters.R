@@ -19,10 +19,15 @@ other_sub <- readRDS(here::here("sim param data","other_subclinical_prob.RDS"))
 sev_params <- readRDS(here::here("sim param data","shigella_severity.RDS"))
 ## Other diarrhea severity: score mean/SD table + GLM coefs for gemsdef
 other_sev_params <- readRDS(here::here("sim param data","other_severity.RDS"))
-## Mean and SD of CT for shigella diarrhea and subclinical infections
-shigella_ct <- readRDS(here::here("sim param data","shigella_ct.RDS"))
-## Mean and SD of CT for other infections 
-other_ct <- readRDS(here::here("sim param data","other_ct.RDS"))
+## Shigella pathogen quantity: mean/SD for diarrhea and subclinical infections
+## (quantity is simulated directly, then converted to Ct only where Ct is
+## needed, e.g. as a predictor in the culture model — see shrink_score-style
+## note in 2-functions.cpp/2-functions.R for the conversion formula)
+shigella_quantity <- readRDS(here::here("sim param data","shigella_quantity.RDS"))
+## Other pathogen quantity: mean/SD for during/not-during diarrhea
+## (quantity is simulated directly, then converted to Ct for output —
+## see quantity_to_ct() conversion formula in 2-functions.cpp/2-functions.R)
+other_quantity <- readRDS(here::here("sim param data","other_quantity.RDS"))
 
 # Vaccine efficacy assumptions ----
 ve_infection <- 0.10  # 10% VE against infection
@@ -201,16 +206,20 @@ f.param <- function(ve_infection,
   # Other severity: no vax effect assumed
   other_sev_params_out <- other_sev_params
   
-  # Shigella Ct: vaccinated cases have higher (weaker) Ct values
-  shigella_ct_out <- shigella_ct %>% 
-    mutate(vax_mean_ct = mean_ct * (1 + ve_ct)) %>%
-    mutate(vax_mean_ct = ifelse(vax_mean_ct > 35, 34.9, vax_mean_ct))
+  # Shigella pathogen quantity: vaccinated breakthrough cases have lower
+  # quantity (i.e. weaker infections). No upper-bound workaround needed
+  # here (unlike the old Ct-based approach, which needed an artificial
+  # cap at 34.9 to avoid exceeding the Ct=35 detection ceiling) — quantity
+  # has a natural lower bound at 0 enforced at simulation time instead.
+  shigella_quantity_out <- shigella_quantity %>% 
+    mutate(vax_mean_quantity = mean_quantity * (1 - ve_ct))
   
   return(list(
     diarrhea_ir          = diarrhea_ir_out,
     shigella_sub         = shigella_sub_out,
     sev_params           = sev_params_out,
     other_sev_params     = other_sev_params_out,
-    shigella_ct          = shigella_ct_out
+    shigella_quantity    = shigella_quantity_out,
+    other_quantity       = other_quantity
   ))
 }

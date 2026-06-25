@@ -37,8 +37,11 @@ within_sim_summarise <- function(raw, sim_id) {
     mutate(
       sim              = sim_id,
       diarrhea         = ifelse(shigella_diarrhea == 1 | other_diarrhea == 1, 1, 0),
-      shigella_ct      = ifelse(is.na(shigella_ct),      35, shigella_ct),
-      other_ct         = ifelse(is.na(other_ct),         35, other_ct),
+      # convert simulated pathogen quantity to Ct for endpoint thresholds
+      # (quantity is simulated directly to avoid Ct truncation — see
+      # quantity_to_ct() in 2-functions.cpp/2-functions.R for rationale)
+      shigella_ct      = ifelse(is.na(shigella_quantity), 35, 35 - 3.322 * shigella_quantity),
+      other_ct         = ifelse(is.na(other_quantity),    35, 35 - 3.322 * other_quantity),
       shigella_score   = ifelse(is.na(shigella_score),    0, shigella_score),
       other_score      = ifelse(is.na(other_score),       0, other_score),
       shigella_gemsmsd = ifelse(is.na(shigella_gemsmsd),  0, shigella_gemsmsd),
