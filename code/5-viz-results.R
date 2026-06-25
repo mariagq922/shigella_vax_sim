@@ -5,7 +5,8 @@ pacman::p_load(dplyr,
                scales,
                purrr,
                openxlsx,
-               stringr)
+               stringr,
+               ggokabeito)
 
 # data ----
 ss.df <- readRDS(here::here("clean data","sens_spec_results.RDS"))
@@ -294,26 +295,32 @@ bias.sample <- ve_main |>
                                       "Endpoint 3: Any Shigella + no other pathogen",
                                       "Endpoint 4A: Shigella Ct<28.8 + no other pathogen Ct<30",
                                       "Endpoint 4B: Shigella Ct<30.4 + no other pathogen Ct<30",
-                                      "Endpoint Culture: Culture positive")))
+                                      "Endpoint Culture: Culture positive"))) |> 
+#   group_by(severity) |> 
+  mutate(min.sample = min(ntotal),
+         p.diff.sample = (ntotal - min.sample)/((ntotal+min.sample)/2))
 
-ggplot(data = bias.sample, aes(x = ntotal,y = mean, shape = country_id,color = endpoint))+
+ggplot(data = bias.sample, aes(x = p.diff.sample,y = mean, shape = country_id,color = endpoint))+
   geom_hline(yintercept = 0, linetype = "dashed", color = "grey", size = 0.8) +
-  geom_point()+
+  geom_point(alpha = 0.8)+
   geom_errorbar(aes(ymin = lower, ymax = upper), 
-                width = 0.2,
-                linewidth = 0.35) + 
+                width = 0.05,
+                linewidth = 0.35, alpha = 0.8) + 
   facet_wrap(vars(severity),ncol = 1)+
   theme_linedraw() +  
-  labs(x = "Sample size", y = "Bias in observed VE", 
+  labs(x = "Percent Difference in Sample size", y = "Bias in observed VE", 
        shape = "Country", color = "Endpoint") +
   scale_y_continuous(labels = percent_format(scale = 100)) + 
-  scale_color_brewer(palette = "Set1") +  
+  scale_x_continuous(labels = scales::percent) +
+#   ggokabeito::scale_color_okabe_ito() +
+  scale_color_manual(values = c("#E69F00", "#56B4E9", "#009E73", "#D55E00", "#CC79A7"))+
+  scale_shape_manual(values = c(16,17,15,18))+
   theme_linedraw() + 
   theme(legend.position = "right",
         strip.background = element_rect(fill = "white"),
         strip.text = element_text(color = "black"))
 
-ggsave(here::here("figures","ve_bias_vs_sample.jpg"),height = 8, width = 10)
+ggsave(here::here("figures","ve_bias_vs_sample.jpg"),height = 5, width = 7)
 ################################################################################
 ########### Summarize across scenarios #########################################
 ################################################################################
