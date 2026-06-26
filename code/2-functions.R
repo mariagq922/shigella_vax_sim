@@ -37,6 +37,15 @@ simulate_gemsdef <- function(gems_params, score, age_group, country) {
   rbinom(1, 1, plogis(lp))
 }
 
+# Upper bound on simulated pathogen quantity: a Ct of 0 is the
+# (theoretical) detection ceiling, so quantity should not exceed
+# (35 - 0) / 3.322. The Gamma quantity models have no natural upper bound
+# (unlike Ct, which is physically constrained to be >= 0), so without this
+# cap a small fraction of draws — concentrated in higher-severity Shigella
+# cells (~1-3%) — exceed it and convert to a negative, physically
+# implausible Ct. Mirrors the existing lower-bound floor (quantity > 0).
+MAX_QUANTITY <- 35 / 3.322
+
 # convert simulated pathogen quantity to Ct for use as a predictor in the
 # culture model (which was fit on Ct directly: shigella_micro ~ ... +
 # shigella_eiec + shig.diar). Quantity is simulated rather than Ct itself
@@ -118,7 +127,7 @@ assign_shig_quantity <- function(data, vax_status, age_group, country, severity)
   row <- data[data$country_id == country & data$agegrp == age_group &
                 data$severity == severity, ]
   mu  <- if (vax_status == 1) row$vax_mean_quantity else row$mean_quantity
-  pmax(rgamma(1, shape = row$shape_quantity, scale = mu / row$shape_quantity), 1e-6)
+  pmin(pmax(rgamma(1, shape = row$shape_quantity, scale = mu / row$shape_quantity), 1e-6), MAX_QUANTITY)
 }
 
 # simulate pathogen quantity for an other-pathogen infection. Same Gamma GLM
@@ -132,7 +141,7 @@ assign_shig_quantity <- function(data, vax_status, age_group, country, severity)
 assign_other_quantity <- function(data, age_group, country, severity) {
   row <- data[data$country_id == country & data$agegrp == age_group &
                 data$severity == severity, ]
-  pmax(rgamma(1, shape = row$shape_quantity, scale = row$mean_quantity / row$shape_quantity), 1e-6)
+  pmin(pmax(rgamma(1, shape = row$shape_quantity, scale = row$mean_quantity / row$shape_quantity), 1e-6), MAX_QUANTITY)
 }
 
 # detecting subclinical shigella

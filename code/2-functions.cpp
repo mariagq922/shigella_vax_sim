@@ -211,6 +211,16 @@ inline double shrink_score(double score, double ve_max) {
 // Conversion: Ct = 35 - 3.322 * quantity  (inverse of quantity = (35-Ct)/3.322
 // used when estimating shigella_quantity.RDS in 0-estimate-params.R)
 // ---------------------------------------------------------------
+// Upper bound on simulated pathogen quantity: a Ct of 0 is the
+// (theoretical) detection ceiling, so quantity should not exceed
+// (35 - 0) / 3.322. The Gamma quantity models have no natural upper bound
+// (unlike Ct, which is physically constrained to be >= 0), so without this
+// cap a small fraction of draws — concentrated in higher-severity Shigella
+// cells (~1-3%) — exceed it and convert to a negative, physically
+// implausible Ct. Mirrors the existing lower-bound floor (quantity > 0).
+// Matches MAX_QUANTITY in 2-functions.R exactly.
+const double MAX_QUANTITY = 35.0 / 3.322;
+
 inline double quantity_to_ct(double quantity) {
   return 35.0 - 3.322 * quantity;
 }
@@ -418,9 +428,10 @@ DataFrame simulate_trial(int n_children, int n_months, CharacterVector countries
         // model uses Ct (converted from quantity) directly. Drawn from a
         // Gamma distribution (shape/scale parameterization, scale =
         // mean/shape) fit per country x agegrp x severity cell — see
-        // 0-estimate-params.R. Quantity is clamped only at a strict lower
-        // bound (>0, enforced via a small positive floor) since simulating
-        // an actual infection implies quantity > 0; no upper bound needed.
+        // 0-estimate-params.R. Quantity is clamped at a strict lower bound
+        // (>0, via a small positive floor, since simulating an actual
+        // infection implies quantity > 0) AND at MAX_QUANTITY (Ct >= 0),
+        // since the Gamma model itself has no natural upper bound.
         shig_quantity_out[index] = NA_REAL;
         bool shig_pcr_positive = false;
 
@@ -432,7 +443,7 @@ DataFrame simulate_trial(int n_children, int n_months, CharacterVector countries
             double mu_qty = (vax_status == 1) ? it->second.vax_mean_quantity : it->second.mean_quantity;
             double shape  = it->second.shape_quantity;
             double drawn_qty = R::rgamma(shape, mu_qty / shape);
-            shig_quantity_out[index] = std::max(1e-6, drawn_qty);
+            shig_quantity_out[index] = std::min(MAX_QUANTITY, std::max(1e-6, drawn_qty));
             shig_pcr_positive = true;
           }
         } else if (shigella_subclin[index] == 1) {
@@ -441,7 +452,7 @@ DataFrame simulate_trial(int n_children, int n_months, CharacterVector countries
             double mu_qty = (vax_status == 1) ? it->second.vax_mean_quantity : it->second.mean_quantity;
             double shape  = it->second.shape_quantity;
             double drawn_qty = R::rgamma(shape, mu_qty / shape);
-            shig_quantity_out[index] = std::max(1e-6, drawn_qty);
+            shig_quantity_out[index] = std::min(MAX_QUANTITY, std::max(1e-6, drawn_qty));
             shig_pcr_positive = true;
           }
         }
@@ -467,9 +478,10 @@ DataFrame simulate_trial(int n_children, int n_months, CharacterVector countries
         // --- Other pathogen detection and quantity ---
         // Same severity structure and Gamma draw as Shigella above:
         // "Subclinical" when detected outside of an other-diarrhea episode,
-        // otherwise the drawn other-diarrhea severity (Mild/Severe). A
-        // strict lower bound (>0) is enforced since simulating an actual
-        // infection implies quantity > 0, with no upper bound.
+        // otherwise the drawn other-diarrhea severity (Mild/Severe).
+        // Clamped at a strict lower bound (>0, since simulating an actual
+        // infection implies quantity > 0) AND at MAX_QUANTITY (Ct >= 0),
+        // since the Gamma model itself has no natural upper bound.
         const auto& os = other_sub_map.at({country, ag});
         other_inf[index] = NumericVector::is_na(os.pred_prob) ? NA_INTEGER :
                            static_cast<int>(R::rbinom(1, os.pred_prob));
@@ -488,7 +500,7 @@ DataFrame simulate_trial(int n_children, int n_months, CharacterVector countries
             if (it != other_qty_map.end()) {
               double shape = it->second.shape_quantity;
               double drawn_qty = R::rgamma(shape, it->second.mean_quantity / shape);
-              other_quantity_out[index] = std::max(1e-6, drawn_qty);
+              other_quantity_out[index] = std::min(MAX_QUANTITY, std::max(1e-6, drawn_qty));
             }
           }
         }
