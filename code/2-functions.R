@@ -105,29 +105,34 @@ logodds_from_coefs <- function(coefs, age_group, country,
   unname(lp)
 }
 
-# simulate pathogen quantity for a Shigella infection. Quantity is clamped
-# only at a strict lower bound (>0, enforced via a small positive floor)
-# since simulating an actual infection implies quantity > 0; no upper
-# bound is needed (unlike the old Ct-based approach which needed an
-# artificial cap at 34.999 near the Ct=35 detection ceiling).
-assign_shig_quantity <- function(data, vax_status, age_group, country, type, severity) {
-  row <- data[data$country_id == country & data$agegrp == age_group &
-                data$shigella_type == type & data$severity == severity, ]
-  mu  <- if (vax_status == 1) row$vax_mean_quantity else row$mean_quantity
-  pmax(rnorm(1, mu, row$sd_quantity), 1e-6)
-}
-
-# simulate pathogen quantity for an other-pathogen infection. Quantity is
-# clamped only at a strict lower bound (>0, enforced via a small positive
+# simulate pathogen quantity for a Shigella infection. quantity ~ country x
+# agegrp x severity (Subclinical/Mild/Severe), fit as a Gamma GLM (log link)
+# with a constant shape parameter across cells (see 0-estimate-params.R).
+# Drawn from rgamma() using shape/scale parameterization (scale = mean/shape
+# so that the draw's mean matches the GLM-predicted mean_quantity). Quantity
+# is clamped only at a strict lower bound (>0, enforced via a small positive
 # floor) since simulating an actual infection implies quantity > 0; no
 # upper bound is needed (unlike the old Ct-based approach which needed an
-# artificial cap at 34.999 near the Ct=35 detection ceiling). Same
-# conversion formula (Ct = 35 - 3.322*quantity) is used across all
-# pathogens, including Shigella.
-assign_other_quantity <- function(data, age_group, country, diarrhea) {
+# artificial cap at 34.999 near the Ct=35 detection ceiling).
+assign_shig_quantity <- function(data, vax_status, age_group, country, severity) {
   row <- data[data$country_id == country & data$agegrp == age_group &
-                data$diarrhea == diarrhea, ]
-  pmax(rnorm(1, row$mean_quantity, row$sd_quantity), 1e-6)
+                data$severity == severity, ]
+  mu  <- if (vax_status == 1) row$vax_mean_quantity else row$mean_quantity
+  pmax(rgamma(1, shape = row$shape_quantity, scale = mu / row$shape_quantity), 1e-6)
+}
+
+# simulate pathogen quantity for an other-pathogen infection. Same Gamma GLM
+# structure as Shigella (quantity ~ country x agegrp x severity), no vax
+# effect. Quantity is clamped only at a strict lower bound (>0, enforced via
+# a small positive floor) since simulating an actual infection implies
+# quantity > 0; no upper bound is needed (unlike the old Ct-based approach
+# which needed an artificial cap at 34.999 near the Ct=35 detection
+# ceiling). Same conversion formula (Ct = 35 - 3.322*quantity) is used
+# across all pathogens, including Shigella.
+assign_other_quantity <- function(data, age_group, country, severity) {
+  row <- data[data$country_id == country & data$agegrp == age_group &
+                data$severity == severity, ]
+  pmax(rgamma(1, shape = row$shape_quantity, scale = row$mean_quantity / row$shape_quantity), 1e-6)
 }
 
 # detecting subclinical shigella
@@ -241,9 +246,9 @@ simulate_trial <- function(n_children, n_months, countries,
     rowwise() %>%
     mutate(shigella_quantity = case_when(
       shigella_diarrhea == 1 ~ assign_shig_quantity(shigella_quantity, vax, agegrp, country_id,
-                                               "Diarrhea", shigella_any_severity),
+                                               shigella_any_severity),
       shigella_sub      == 1 ~ assign_shig_quantity(shigella_quantity, vax, agegrp, country_id,
-                                               "Subclinical", "Subclinical"),
+                                               "Subclinical"),
       TRUE                   ~ NA_real_
     )) %>%
     ungroup()
@@ -265,14 +270,20 @@ simulate_trial <- function(n_children, n_months, countries,
     select(-shig_pcr_positive, -shig_diar_flag) %>%
     ungroup()
 
-  # other pathogen detection and quantity
+  # other pathogen detection and quantity: same severity structure as
+  # Shigella above — "Subclinical" when detected outside of an other-
+  # diarrhea episode, otherwise the drawn other-diarrhea severity
+  # (Mild/Severe).
   trial <- trial %>%
     rowwise() %>%
     mutate(
       other_inf = other_det(other_sub, agegrp, country_id),
-      other_quantity = if (!is.na(other_inf) && other_inf == 1)
-        assign_other_quantity(other_quantity, agegrp, country_id, other_diarrhea)
-      else NA_real_
+      other_quantity = case_when(
+        is.na(other_inf) || other_inf != 1 ~ NA_real_,
+        other_diarrhea == 1 ~ assign_other_quantity(other_quantity, agegrp, country_id,
+                                                     other_any_severity),
+        TRUE ~ assign_other_quantity(other_quantity, agegrp, country_id, "Subclinical")
+      )
     ) %>%
     ungroup()
 

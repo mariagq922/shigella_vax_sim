@@ -19,12 +19,14 @@ other_sub <- readRDS(here::here("sim param data","other_subclinical_prob.RDS"))
 sev_params <- readRDS(here::here("sim param data","shigella_severity.RDS"))
 ## Other diarrhea severity: score mean/SD table + GLM coefs for gemsdef
 other_sev_params <- readRDS(here::here("sim param data","other_severity.RDS"))
-## Shigella pathogen quantity: mean/SD for diarrhea and subclinical infections
+## Shigella pathogen quantity: Gamma GLM (log link) fit on country x agegrp
+## x severity (Subclinical/Mild/Severe), with a constant shape parameter
 ## (quantity is simulated directly, then converted to Ct only where Ct is
-## needed, e.g. as a predictor in the culture model — see shrink_score-style
-## note in 2-functions.cpp/2-functions.R for the conversion formula)
+## needed, e.g. as a predictor in the culture model — see quantity_to_ct()
+## in 2-functions.cpp/2-functions.R for the conversion formula)
 shigella_quantity <- readRDS(here::here("sim param data","shigella_quantity.RDS"))
-## Other pathogen quantity: mean/SD for during/not-during diarrhea
+## Other pathogen quantity: same Gamma GLM structure as Shigella, fit on
+## country x agegrp x severity (Subclinical/Mild/Severe)
 ## (quantity is simulated directly, then converted to Ct for output —
 ## see quantity_to_ct() conversion formula in 2-functions.cpp/2-functions.R)
 other_quantity <- readRDS(here::here("sim param data","other_quantity.RDS"))
@@ -211,6 +213,9 @@ f.param <- function(ve_infection,
   # here (unlike the old Ct-based approach, which needed an artificial
   # cap at 34.9 to avoid exceeding the Ct=35 detection ceiling) — quantity
   # has a natural lower bound at 0 enforced at simulation time instead.
+  # shape_quantity (the Gamma shape parameter) is left unchanged: scaling
+  # the mean while holding shape fixed already implies a proportionally
+  # smaller variance for breakthrough cases (Var = mean^2 / shape).
   shigella_quantity_out <- shigella_quantity %>% 
     mutate(vax_mean_quantity = mean_quantity * (1 - ve_ct))
   

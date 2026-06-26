@@ -48,51 +48,36 @@ struct OtherSubParams {
   double pred_prob;
 };
 
-// Quantity lookup key: country x agegrp x shigella_type x severity
+// Pathogen quantity lookup key: country x agegrp x severity. Shared by both
+// the Shigella and other-pathogen quantity tables, since both are now fit
+// with the same model structure (Gamma GLM, log link, on country x agegrp x
+// severity, where severity in {Subclinical, Mild, Severe}; no random
+// effects — see 0-estimate-params.R).
 struct QtyKey {
   std::string country;
   std::string agegrp;
-  std::string shigella_type;
   std::string severity;
   bool operator==(const QtyKey& o) const {
-    return country == o.country && agegrp == o.agegrp &&
-           shigella_type == o.shigella_type && severity == o.severity;
+    return country == o.country && agegrp == o.agegrp && severity == o.severity;
   }
 };
 struct QtyKeyHash {
   std::size_t operator()(const QtyKey& k) const {
     size_t h = std::hash<std::string>()(k.country);
-    h ^= std::hash<std::string>()(k.agegrp)        << 1;
-    h ^= std::hash<std::string>()(k.shigella_type) << 2;
-    h ^= std::hash<std::string>()(k.severity)      << 3;
+    h ^= std::hash<std::string>()(k.agegrp)   << 1;
+    h ^= std::hash<std::string>()(k.severity) << 2;
     return h;
   }
 };
 struct ShigQtyParams {
   double mean_quantity;
   double vax_mean_quantity;
-  double sd_quantity;
+  double shape_quantity;  // Gamma shape parameter (1/dispersion), constant across cells
 };
 
-// Other pathogen quantity lookup key: country x agegrp x diarrhea(0/1)
-struct OtherQtyKey {
-  std::string country;
-  std::string agegrp;
-  int diarrhea;
-  bool operator==(const OtherQtyKey& o) const {
-    return country == o.country && agegrp == o.agegrp && diarrhea == o.diarrhea;
-  }
-};
-struct OtherQtyKeyHash {
-  std::size_t operator()(const OtherQtyKey& k) const {
-    return std::hash<std::string>()(k.country) ^
-          (std::hash<std::string>()(k.agegrp) << 1) ^
-          (std::hash<int>()(k.diarrhea) << 2);
-  }
-};
 struct OtherQtyParams {
   double mean_quantity;
-  double sd_quantity;
+  double shape_quantity;  // Gamma shape parameter (1/dispersion), constant across cells
 };
 
 // ---------------------------------------------------------------
@@ -169,31 +154,30 @@ build_shig_quantity_map(DataFrame data) {
   std::unordered_map<QtyKey, ShigQtyParams, QtyKeyHash> m;
   CharacterVector country_ids    = data["country_id"];
   CharacterVector agegrps        = data["agegrp"];
-  CharacterVector shigella_types = data["shigella_type"];
   CharacterVector severities     = data["severity"];
   NumericVector mean_quantity      = data["mean_quantity"];
-  NumericVector sd_quantity        = data["sd_quantity"];
+  NumericVector shape_quantity     = data["shape_quantity"];
   NumericVector vax_mean_quantity  = data["vax_mean_quantity"];
   for (int i = 0; i < country_ids.size(); i++) {
     QtyKey k{as<std::string>(country_ids[i]), as<std::string>(agegrps[i]),
-            as<std::string>(shigella_types[i]), as<std::string>(severities[i])};
-    m[k] = {mean_quantity[i], vax_mean_quantity[i], sd_quantity[i]};
+            as<std::string>(severities[i])};
+    m[k] = {mean_quantity[i], vax_mean_quantity[i], shape_quantity[i]};
   }
   return m;
 }
 
-std::unordered_map<OtherQtyKey, OtherQtyParams, OtherQtyKeyHash>
+std::unordered_map<QtyKey, OtherQtyParams, QtyKeyHash>
 build_other_quantity_map(DataFrame data) {
-  std::unordered_map<OtherQtyKey, OtherQtyParams, OtherQtyKeyHash> m;
+  std::unordered_map<QtyKey, OtherQtyParams, QtyKeyHash> m;
   CharacterVector country_ids = data["country_id"];
   CharacterVector agegrps     = data["agegrp"];
-  IntegerVector diarrhea_vec  = data["diarrhea"];
-  NumericVector mean_quantity = data["mean_quantity"];
-  NumericVector sd_quantity   = data["sd_quantity"];
+  CharacterVector severities  = data["severity"];
+  NumericVector mean_quantity  = data["mean_quantity"];
+  NumericVector shape_quantity = data["shape_quantity"];
   for (int i = 0; i < country_ids.size(); i++) {
-    OtherQtyKey k{as<std::string>(country_ids[i]), as<std::string>(agegrps[i]),
-                 diarrhea_vec[i]};
-    m[k] = {mean_quantity[i], sd_quantity[i]};
+    QtyKey k{as<std::string>(country_ids[i]), as<std::string>(agegrps[i]),
+            as<std::string>(severities[i])};
+    m[k] = {mean_quantity[i], shape_quantity[i]};
   }
   return m;
 }
@@ -431,28 +415,32 @@ DataFrame simulate_trial(int n_children, int n_months, CharacterVector countries
         // --- Shigella pathogen quantity: drawn for ANY PCR-detectable
         // Shigella this month (clinical diarrhea OR subclinical detection)
         // — must come before culture status since the unified culture
-        // model uses Ct (converted from quantity) directly. Quantity is
-        // clamped only at a strict lower bound (>0, enforced via a small
-        // positive floor) since simulating an actual infection implies
-        // quantity > 0; no upper bound is needed.
+        // model uses Ct (converted from quantity) directly. Drawn from a
+        // Gamma distribution (shape/scale parameterization, scale =
+        // mean/shape) fit per country x agegrp x severity cell — see
+        // 0-estimate-params.R. Quantity is clamped only at a strict lower
+        // bound (>0, enforced via a small positive floor) since simulating
+        // an actual infection implies quantity > 0; no upper bound needed.
         shig_quantity_out[index] = NA_REAL;
         bool shig_pcr_positive = false;
 
         if (shigella_diarrhea[index] == 1 &&
             !CharacterVector::is_na(shigella_any_severity[index])) {
           std::string sev_str = as<std::string>(shigella_any_severity[index]);
-          auto it = shig_qty_map.find({country, ag, "Diarrhea", sev_str});
+          auto it = shig_qty_map.find({country, ag, sev_str});
           if (it != shig_qty_map.end()) {
             double mu_qty = (vax_status == 1) ? it->second.vax_mean_quantity : it->second.mean_quantity;
-            double drawn_qty = R::rnorm(mu_qty, it->second.sd_quantity);
+            double shape  = it->second.shape_quantity;
+            double drawn_qty = R::rgamma(shape, mu_qty / shape);
             shig_quantity_out[index] = std::max(1e-6, drawn_qty);
             shig_pcr_positive = true;
           }
         } else if (shigella_subclin[index] == 1) {
-          auto it = shig_qty_map.find({country, ag, "Subclinical", "Subclinical"});
+          auto it = shig_qty_map.find({country, ag, "Subclinical"});
           if (it != shig_qty_map.end()) {
             double mu_qty = (vax_status == 1) ? it->second.vax_mean_quantity : it->second.mean_quantity;
-            double drawn_qty = R::rnorm(mu_qty, it->second.sd_quantity);
+            double shape  = it->second.shape_quantity;
+            double drawn_qty = R::rgamma(shape, mu_qty / shape);
             shig_quantity_out[index] = std::max(1e-6, drawn_qty);
             shig_pcr_positive = true;
           }
@@ -477,19 +465,31 @@ DataFrame simulate_trial(int n_children, int n_months, CharacterVector countries
         }
 
         // --- Other pathogen detection and quantity ---
-        // Quantity drawn directly (no Ct truncation needed) — same rationale
-        // as Shigella: a strict lower bound (>0) is enforced since simulating
-        // an actual infection implies quantity > 0, with no upper bound.
+        // Same severity structure and Gamma draw as Shigella above:
+        // "Subclinical" when detected outside of an other-diarrhea episode,
+        // otherwise the drawn other-diarrhea severity (Mild/Severe). A
+        // strict lower bound (>0) is enforced since simulating an actual
+        // infection implies quantity > 0, with no upper bound.
         const auto& os = other_sub_map.at({country, ag});
         other_inf[index] = NumericVector::is_na(os.pred_prob) ? NA_INTEGER :
                            static_cast<int>(R::rbinom(1, os.pred_prob));
         other_quantity_out[index] = NA_REAL;
         if (!IntegerVector::is_na(other_inf[index]) && other_inf[index] == 1 &&
             !IntegerVector::is_na(other_diarrhea[index])) {
-          auto it = other_qty_map.find({country, ag, other_diarrhea[index]});
-          if (it != other_qty_map.end()) {
-            double drawn_qty = R::rnorm(it->second.mean_quantity, it->second.sd_quantity);
-            other_quantity_out[index] = std::max(1e-6, drawn_qty);
+          std::string sev_key;
+          if (other_diarrhea[index] == 1 &&
+              !CharacterVector::is_na(other_any_severity[index])) {
+            sev_key = as<std::string>(other_any_severity[index]);
+          } else if (other_diarrhea[index] == 0) {
+            sev_key = "Subclinical";
+          }
+          if (!sev_key.empty()) {
+            auto it = other_qty_map.find({country, ag, sev_key});
+            if (it != other_qty_map.end()) {
+              double shape = it->second.shape_quantity;
+              double drawn_qty = R::rgamma(shape, it->second.mean_quantity / shape);
+              other_quantity_out[index] = std::max(1e-6, drawn_qty);
+            }
           }
         }
 

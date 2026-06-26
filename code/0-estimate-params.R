@@ -2,8 +2,7 @@
 pacman::p_load(readr,
                dplyr,
                tidyr,
-               zoo,
-               lme4)
+               zoo)
 
 # data -----
 tac <- read_csv(here::here("maled data/Tac_Sep2018.csv"))
@@ -276,19 +275,94 @@ other_sev_params <- list(
 
 saveRDS(other_sev_params, here::here("sim param data","other_severity.RDS"))
 
+# Pathogen quantity distribution: shared model-fitting helper ----
+# Both Shigella and other-pathogen quantity are now fit with the SAME model
+# structure: a Gamma GLM with a log link, conditional on country, age group,
+# and a 3-level "severity" category (Subclinical / Mild / Severe), where:
+#   - "Subclinical" = detected outside of a diarrhea episode (for Shigella:
+#     a PCR-positive month with no Shigella-attributable diarrhea; for other
+#     pathogens: detected on a month where "other diarrhea" is not occurring)
+#   - "Mild" / "Severe" = detected during a diarrhea episode of that severity
+#
+# Quantity is modeled directly (rather than Ct then converted) since it is
+# strictly positive and right-skewed, which a Gamma GLM accommodates without
+# needing an artificial upper truncation near the Ct=35 detection ceiling
+# (unlike modeling Ct directly, where quantities near the ceiling are hard
+# to truncate sensibly).
+# Conversion used elsewhere: Ct = 35 - 3.322 * quantity
+#                       <=>  quantity = (35 - Ct) / 3.322
+#
+# No random effects are included: with country x agegrp x severity already
+# as fixed-effect predictors, a random intercept on country:agegrp added
+# little and isn't needed for the simulation's purposes.
+#
+# The Gamma dispersion parameter (phi) is assumed constant across cells
+# (mirroring the previous approach of assuming a constant residual SD across
+# groups) and is converted to a shape parameter (shape = 1/phi) for use when
+# drawing from rgamma() at simulation time: with mean mu and shape k, the
+# implied scale is mu/k, so Var(quantity) = mu^2/k scales naturally with the
+# mean rather than being fixed in absolute terms — appropriate for a
+# log-link Gamma model.
+fit_quantity_gamma <- function(data) {
+  model <- glm(quantity ~ country_id + agegrp + severity,
+               data = data, family = Gamma(link = "log"))
+
+  disp  <- summary(model)$dispersion  # phi: Var(Y) = phi * mu^2
+  shape <- 1 / disp                   # constant shape across all cells
+
+  pred_df <- data %>%
+    distinct(country_id, agegrp, severity) %>%
+    mutate(mean_quantity  = predict(model, newdata = ., type = "response"),
+           shape_quantity = shape)
+
+  list(model = model, pred_df = pred_df, dispersion = disp, shape = shape)
+}
+
+# Diagnostic: print the fitted mean_quantity/shape_quantity table restricted
+# to ONLY the country x agegrp combinations actually used in the simulation
+# (countries, agegroups — defined above), crossed with all 3 severity
+# levels, and flag any combination missing from the fit (which would cause
+# a lookup failure inside assign_shig_quantity()/assign_other_quantity() at
+# simulation time, since those functions only know about cells present in
+# data — see note above on the same issue with the previous lmer() approach).
+check_quantity_coverage <- function(quantity_dist, label) {
+  expected_grid <- expand.grid(
+    country_id = countries,
+    agegrp     = agegroups,
+    severity   = c("Subclinical", "Mild", "Severe"),
+    stringsAsFactors = FALSE
+  )
+
+  sim_table <- quantity_dist %>%
+    filter(country_id %in% countries,
+           agegrp %in% agegroups) %>%
+    right_join(expected_grid, by = c("country_id", "agegrp", "severity")) %>%
+    arrange(country_id, agegrp,
+            factor(severity, levels = c("Subclinical", "Mild", "Severe")))
+
+  missing <- sim_table %>% filter(is.na(mean_quantity))
+  if (nrow(missing) > 0) {
+    warning(sprintf(
+      "%s: %d country x agegrp x severity cell(s) used in the simulation have NO fitted value (will cause a lookup failure at simulation time):\n%s",
+      label, nrow(missing),
+      paste(capture.output(print(missing %>% select(country_id, agegrp, severity))), collapse = "\n")
+    ))
+  } else {
+    message(sprintf("%s: all %d simulated country x agegrp x severity cells have a fitted value.",
+                    label, nrow(expected_grid)))
+  }
+
+  print(as.data.frame(sim_table))
+  sim_table
+}
+
 # Shigella pathogen quantity distribution ----
-# Simulating quantity rather than Ct directly avoids needing to truncate Ct
-# at an artificial ceiling (e.g. 34.999) — quantity has a natural lower
-# bound at 0 (no truncation needed elsewhere) and is converted to Ct only
-# when needed (e.g. as a predictor in the culture model).
-# Conversion: Ct = 35 - 3.322 * quantity  <=>  quantity = (35 - Ct) / 3.322
 # Since this filter requires shigella_eiec < 35, quantity > 0 always holds.
 
 ct.df <- sev.df %>% 
   filter(shigella_eiec < 35) %>% 
   mutate(
     quantity = (35 - shigella_eiec) / 3.322,
-    shigella_type = ifelse(shig.diar == 1, "Diarrhea", "Subclinical"),
     severity = case_when(
       shig.diar == 1 & (score >= 6 | gemsdef == 1) ~ "Severe",
       shig.diar == 1  ~ "Mild",
@@ -296,57 +370,51 @@ ct.df <- sev.df %>%
     )
   )
 
-# Fit a linear mixed model directly on quantity (not Ct then converted),
-# so the model estimates the distribution on the scale we actually simulate
-quantity_model <- lmer(quantity ~ country_id + agegrp + severity + (1 | country_id:agegrp), 
-                       data = ct.df)
+shig_qty_fit <- fit_quantity_gamma(ct.df)
+summary(shig_qty_fit$model)
 
-# Get predictions for mean quantity values
-pred_df <- ct.df %>%
-  distinct(country_id, agegrp, severity) %>%
-  mutate(mean_quantity = predict(quantity_model, newdata = ., re.form = NA))  # Exclude random effects for fixed estimates
-
-# Estimate standard deviation (residual variability)
-sd_resid <- sigma(quantity_model)  # Residual standard deviation
-
-# Merge with dataset
-quantity.dist <- pred_df %>%
-  mutate(sd_quantity = sd_resid) %>%  # Assume same residual SD across groups
+# Merge with cell sample sizes
+quantity.dist <- shig_qty_fit$pred_df %>%
   left_join(ct.df %>% count(country_id, agegrp, severity), by = c("country_id", "agegrp", "severity"))
 
-# Display results
-quantity.dist
+# Display results: restricted to the country x agegrp combinations actually
+# used in the simulation, and flag any missing cell. (Diagnostic only —
+# does not affect what gets saved below.)
+invisible(check_quantity_coverage(quantity.dist, "Shigella quantity"))
 
 saveRDS(quantity.dist %>%
           filter(country_id %in% countries,
                  agegrp %in% agegroups) %>%
-          mutate(shigella_type = ifelse(severity == "Subclinical",
-                                        "Subclinical","Diarrhea")) %>% 
-          select(country_id,agegrp,shigella_type,severity,mean_quantity,sd_quantity,n),
+          select(country_id,agegrp,severity,mean_quantity,shape_quantity,n),
         here::here("sim param data","shigella_quantity.RDS"))
 
 # Other pathogen quantity distribution ----
-# Same rationale as Shigella: simulate quantity rather than Ct directly to
-# avoid needing to truncate Ct at an artificial ceiling. Same conversion
-# formula is used across all pathogens: Ct = 35 - 3.322 * quantity.
+# Same model structure as Shigella above: Gamma GLM (log link) on quantity,
+# conditional on country, agegrp, and severity (Subclinical / Mild / Severe).
 
 pathogens <- c("adenovirus_40_41", "astrovirus", "campylobacter_jejuni_coli", 
                "cryptosporidium", "ST_ETEC", "norovirus_gii", "rotavirus", 
                "sapovirus", "tEPEC")
 
 other.quantity.dist <- tac %>% 
-  mutate(diarrhea = ifelse(stooltype == "D1", 1, 0)) %>% 
-  select(country_id, pid, sid, agedays, diarrhea, all_of(pathogens)) %>% 
+  mutate(severity = case_when(
+      stooltype == "M1" ~ "Subclinical",
+      (score >= 6 | gemsdef == 1) ~ "Severe",
+      stooltype == "D1" ~ "Mild"
+    )) |> 
+  select(country_id, pid, sid, agedays, severity, all_of(pathogens)) %>% 
   pivot_longer(cols = all_of(pathogens), 
                names_to = "pathogen", 
                values_to = "ct") %>% 
   na.omit() %>%  # Remove missing Ct values
+  filter(ct < 35) %>%  # Ct >= 35 denotes non-detection; quantity must be > 0 for the Gamma GLM
   mutate(quantity = (35 - ct) / 3.322) %>% 
   group_by(sid) %>% 
   filter(quantity == max(quantity)) %>%  # Keep the highest-quantity pathogen per sample (equivalent to lowest Ct)
   select(-pathogen, -ct) %>% 
   distinct() %>% 
   ungroup() %>% 
+  filter(!is.na(severity)) %>%   # drop samples that don't fall into a category
   mutate(
     agemonths = floor(agedays / 30.5),
     agegrp = case_when(
@@ -357,28 +425,20 @@ other.quantity.dist <- tac %>%
     )
   )
 
-# Fit a linear mixed-effects model (LMM) directly on quantity
-lmm_quantity <- lmer(quantity ~ agegrp * diarrhea + (1 | country_id), data = other.quantity.dist)
+other_qty_fit <- fit_quantity_gamma(other.quantity.dist)
+summary(other_qty_fit$model)
 
-# Generate predictions for each row before summarizing
-other.quantity.dist <- other.quantity.dist %>%
-  mutate(mean_quantity = predict(lmm_quantity, newdata = ., type = "response"))
+quantity_estimates <- other_qty_fit$pred_df %>%
+  left_join(other.quantity.dist %>% count(country_id, agegrp, severity),
+            by = c("country_id", "agegrp", "severity"))
 
-# Now summarize by country, age group, and diarrhea status
-quantity_estimates <- other.quantity.dist %>%
-  group_by(country_id, agegrp, diarrhea) %>%
-  summarise(
-    mean_quantity = mean(mean_quantity),  # Average predicted quantity
-    sd_quantity = sd(quantity),           # Standard deviation of observed quantity values
-    n = n(),                              # Sample size
-    .groups = "drop"
-  )
-
-# View results
-quantity_estimates
+# View results: restricted to the country x agegrp combinations actually
+# used in the simulation, and flag any missing cell. (Diagnostic only —
+# does not affect what gets saved below.)
+invisible(check_quantity_coverage(quantity_estimates, "Other pathogen quantity"))
 
 saveRDS(quantity_estimates %>%
           filter(country_id %in% countries,
                  agegrp %in% agegroups) %>%
-          select(country_id,agegrp,diarrhea,mean_quantity,sd_quantity,n),
+          select(country_id,agegrp,severity,mean_quantity,shape_quantity,n),
         here::here("sim param data","other_quantity.RDS"))

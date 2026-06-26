@@ -136,26 +136,36 @@ culture.tbl <- expand.grid(
   select(country_id, agegrp, parm, val)
 
 # shigella pathogen quantity ----
+# Gamma GLM (log link) fit on country x agegrp x severity. shape_quantity is
+# the (constant-across-cells) Gamma shape parameter; reported alongside the
+# mean since, unlike a Normal model, the implied SD is mean-dependent
+# (SD = mean / sqrt(shape)) rather than fixed.
 shig.quantity.tbl <- shigella_quantity %>%
   mutate(parm = case_when(
-           shigella_type == "Subclinical" ~ "Subclinical Shigella quantity (mean, sd)",
-           severity == "Mild"             ~ "Mild Shigella diarrhea quantity (mean, sd)",
-           severity == "Severe"           ~ "Severe Shigella diarrhea quantity (mean, sd)"),
-         parm = factor(parm, levels = c("Subclinical Shigella quantity (mean, sd)",
-                                        "Mild Shigella diarrhea quantity (mean, sd)",
-                                        "Severe Shigella diarrhea quantity (mean, sd)")),
+           severity == "Subclinical" ~ "Subclinical Shigella quantity (mean, shape)",
+           severity == "Mild"        ~ "Mild Shigella diarrhea quantity (mean, shape)",
+           severity == "Severe"      ~ "Severe Shigella diarrhea quantity (mean, shape)"),
+         parm = factor(parm, levels = c("Subclinical Shigella quantity (mean, shape)",
+                                        "Mild Shigella diarrhea quantity (mean, shape)",
+                                        "Severe Shigella diarrhea quantity (mean, shape)")),
          val  = paste0(sprintf("%.2f", mean_quantity),
-                       " (", sprintf("%.2f", sd_quantity), ")")) %>%
+                       " (", sprintf("%.2f", shape_quantity), ")")) %>%
   arrange(country_id, agegrp, parm) %>%
   select(country_id, agegrp, parm, val)
 
 # other pathogen quantity ----
+# Same Gamma GLM structure as Shigella above.
 other.quantity.tbl <- other_quantity %>%
-  mutate(parm = ifelse(diarrhea == 1,
-                       "Other pathogen quantity, during diarrhea (mean, sd)",
-                       "Other pathogen quantity, not during diarrhea (mean, sd)"),
+  mutate(parm = case_when(
+           severity == "Subclinical" ~ "Subclinical other-pathogen quantity (mean, shape)",
+           severity == "Mild"        ~ "Mild other diarrhea quantity (mean, shape)",
+           severity == "Severe"      ~ "Severe other diarrhea quantity (mean, shape)"),
+         parm = factor(parm, levels = c("Subclinical other-pathogen quantity (mean, shape)",
+                                        "Mild other diarrhea quantity (mean, shape)",
+                                        "Severe other diarrhea quantity (mean, shape)")),
          val  = paste0(sprintf("%.2f", mean_quantity),
-                       " (", sprintf("%.2f", sd_quantity), ")")) %>%
+                       " (", sprintf("%.2f", shape_quantity), ")")) %>%
+  arrange(country_id, agegrp, parm) %>%
   select(country_id, agegrp, parm, val)
 
 # join all ----
