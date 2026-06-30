@@ -70,7 +70,7 @@ ggplot(ss.df |>
   guides(color = guide_legend(ncol = 1),
          shape = guide_legend(ncol = 1))
 
-ggsave(here::here("figures","manuscript","Figure1.jpg"),width = 9, height = 6)
+ggsave(here::here("figures","manuscript","Figure2.jpg"),width = 9, height = 6)
 
 # Figure: VE bias ----
 ggplot(ve_main |>
@@ -96,7 +96,7 @@ ggplot(ve_main |>
         strip.text = element_text(color = "black")) +
   guides(color = "none") # Hide the legend for color
 
-ggsave(here::here("figures","manuscript","Figure2.jpg"),width = 9, height = 3.5)
+ggsave(here::here("figures","manuscript","Figure3.jpg"),width = 9, height = 3.5)
 
 # Figure: VE bias vs sample size ----
 bias.sample <- ve_main |>
@@ -147,4 +147,4 @@ guide = "none")+
         strip.background = element_rect(fill = "white"),
         strip.text = element_text(color = "black"))
 
-ggsave(here::here("figures","manuscript","Figure3.jpg"),height = 6, width = 7)
+ggsave(here::here("figures","manuscript","Figure4.jpg"),height = 6, width = 7)
