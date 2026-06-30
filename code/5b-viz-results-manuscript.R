@@ -10,20 +10,15 @@ pacman::p_load(dplyr,
 
 # data ----
 ss.df <- readRDS(here::here("clean data","sens_spec_results.RDS"))
-inc_df <- readRDS(here::here("clean data","inc_results3.RDS"))
-risk_df <- readRDS(here::here("clean data","risk_results3.RDS"))
-ve_df <- readRDS(here::here("clean data","ve_results3.RDS"))
 sample.df <- readRDS(here::here("clean data","sample_sizes3.RDS"))
 
 # main data ----
 main_results <- readRDS(here::here("clean data","scenario ve results","Main_v2.RDS"))
-inc_main  <- main_results$incidence
-risk_main <- main_results$risk
 ve_main   <- main_results$ve
 
 # update severity variable label for severity score ----
 # List of dataset names as strings
-datasets <- c("ss.df", "inc_df", "risk_df", "ve_df", "sample.df", "inc_main", "risk_main", "ve_main")
+datasets <- c("ss.df", "sample.df", "ve_main")
 
 for (d in datasets) {
   # Get the dataset from the global environment
@@ -32,6 +27,21 @@ for (d in datasets) {
   # Replace the string in the 'severity' column (assuming it's a character vector)
   temp$severity[temp$severity == "MAL-ED Score >=6"] <- "Severity score >=6"
   
+  temp <- temp |> 
+    filter(!(endpoint %in% c("Endpoint 2B:\nShigella Ct<30.4", "Endpoint 4B:\nShigella Ct<30.4 +\nno other pathogen Ct<30"))) |> 
+    mutate(endpoint = as.character(endpoint),
+           endpoint = factor(endpoint,
+                           levels = c("Endpoint 1:\nAny Shigella",
+                                      "Endpoint 2A:\nShigella Ct<28.8",
+                                      "Endpoint 3:\nAny Shigella +\nno other pathogen",
+                                      "Endpoint 4A:\nShigella Ct<28.8 +\nno other pathogen Ct<30",
+                                      "Endpoint Culture:\nCulture positive"),
+                           labels = c("Endpoint 1:\nAny Shigella",
+                                      "Endpoint 2:\nShigella Ct<28.8",
+                                      "Endpoint 3:\nAny Shigella +\nno other pathogen",
+                                      "Endpoint 4:\nShigella Ct<28.8 +\nno other pathogen Ct<30",
+                                      "Endpoint 5:\nCulture positive")))
+
   # Assign the modified dataset back to the global environment
   assign(d, temp)
 }
@@ -43,7 +53,7 @@ for (d in datasets) {
 ggplot(ss.df |>
          filter(scenario == "Main"),
        aes(x = country_id, y = mean, color = country_id, shape = severity)) +
-  geom_point(position = position_dodge(width = 0.5), size = 2) +  
+  geom_point(position = position_dodge(width = 0.5), size = 1.5) +  
   geom_errorbar(aes(ymin = lower, ymax = upper), 
                 position = position_dodge(width = 0.5), width = 0.2) + 
   facet_grid(measure ~ endpoint, scales = "free", switch = "y") +  
@@ -51,14 +61,16 @@ ggplot(ss.df |>
        shape = "Severity", color = "Country") +
   scale_y_continuous(labels = percent_format(scale = 100)) + 
   scale_color_brewer(palette = "Dark2") +  
-  theme_minimal() + 
+  theme_linedraw() + 
   theme(legend.position = "bottom",
         axis.text.x = element_text(angle = 45, hjust = 1),
-        strip.placement = "outside") +
+        strip.placement = "outside",
+        strip.background = element_rect(fill = "white", color = "white"),
+        strip.text = element_text(color = "black")) +
   guides(color = guide_legend(ncol = 1),
          shape = guide_legend(ncol = 1))
 
-ggsave(here::here("figures","manuscript","sens_spec.jpg"),width = 14, height = 7)
+ggsave(here::here("figures","manuscript","Figure1.jpg"),width = 9, height = 6)
 
 # Figure: VE bias ----
 ggplot(ve_main |>
@@ -76,13 +88,15 @@ ggplot(ve_main |>
   labs(x = "Country", y = "Bias in observed VE",
        shape = NULL) +
   scale_color_brewer(palette = "Dark2") +  
-  theme_minimal() + 
+  theme_linedraw() + 
   theme(legend.position = "bottom",
         axis.text.x = element_text(angle = 45, hjust = 1),
-        strip.placement = "outside") +
+        strip.placement = "outside",
+        strip.background = element_rect(fill = "white", color = "white"),
+        strip.text = element_text(color = "black")) +
   guides(color = "none") # Hide the legend for color
 
-ggsave(here::here("figures","manuscript","ve_bias.jpg"),width = 16, height = 4)
+ggsave(here::here("figures","manuscript","Figure2.jpg"),width = 9, height = 3.5)
 
 # Figure: VE bias vs sample size ----
 bias.sample <- ve_main |>
@@ -90,28 +104,29 @@ bias.sample <- ve_main |>
   left_join(sample.df %>% 
               filter(scenario == "Main"), 
             by = c("country_id","endpoint","severity","scenario")) |>
- filter(!(endpoint %in% c("Endpoint 2B:\nShigella Ct<30.4", "Endpoint 4B:\nShigella Ct<30.4 +\nno other pathogen Ct<30"))) |> 
   mutate(endpoint = factor(endpoint,
                            levels = c("Endpoint 1:\nAny Shigella",
-                                      "Endpoint 2A:\nShigella Ct<28.8",
-                                      "Endpoint 2B:\nShigella Ct<30.4",
+                                      "Endpoint 2:\nShigella Ct<28.8",
                                       "Endpoint 3:\nAny Shigella +\nno other pathogen",
-                                      "Endpoint 4A:\nShigella Ct<28.8 +\nno other pathogen Ct<30",
-                                      "Endpoint 4B:\nShigella Ct<30.4 +\nno other pathogen Ct<30",
-                                      "Endpoint Culture:\nCulture positive"),
+                                      "Endpoint 4:\nShigella Ct<28.8 +\nno other pathogen Ct<30",
+                                      "Endpoint 5:\nCulture positive"),
                            labels = c("Endpoint 1: Any Shigella",
-                                      "Endpoint 2A: Shigella Ct<28.8",
-                                      "Endpoint 2B: Shigella Ct<30.4",
+                                      "Endpoint 2: Shigella Ct<28.8",
                                       "Endpoint 3: Any Shigella + no other pathogen",
-                                      "Endpoint 4A: Shigella Ct<28.8 + no other pathogen Ct<30",
-                                      "Endpoint 4B: Shigella Ct<30.4 + no other pathogen Ct<30",
-                                      "Endpoint Culture: Culture positive"))) |> 
+                                      "Endpoint 4: Shigella Ct<28.8 + no other pathogen Ct<30",
+                                      "Endpoint 5: Culture positive"))) |> 
 #   group_by(severity) |> 
   mutate(min.sample = min(ntotal),
          p.diff.sample = (ntotal - min.sample)/((ntotal+min.sample)/2))
 
+hulls <- bias.sample %>%
+  group_by(endpoint, severity) %>%
+  slice(chull(p.diff.sample, mean))
+
 ggplot(data = bias.sample, aes(x = p.diff.sample,y = mean, shape = country_id,color = endpoint))+
   geom_hline(yintercept = 0, linetype = "dashed", color = "grey", size = 0.8) +
+  geom_polygon(data = hulls, aes(group = endpoint, fill = endpoint),
+             alpha = 0.2, color = NA) +
   geom_point(alpha = 0.8)+
   geom_errorbar(aes(ymin = lower, ymax = upper), 
                 width = 0.05,
@@ -124,10 +139,12 @@ ggplot(data = bias.sample, aes(x = p.diff.sample,y = mean, shape = country_id,co
   scale_x_continuous(labels = scales::percent) +
 #   ggokabeito::scale_color_okabe_ito() +
   scale_color_manual(values = c("#E69F00", "#56B4E9", "#009E73", "#D55E00", "#CC79A7"))+
+  scale_fill_manual(values = c("#E69F00", "#56B4E9", "#009E73", "#D55E00", "#CC79A7"),
+guide = "none")+
   scale_shape_manual(values = c(16,17,15,18))+
   theme_linedraw() + 
   theme(legend.position = "right",
         strip.background = element_rect(fill = "white"),
         strip.text = element_text(color = "black"))
 
-ggsave(here::here("figures","manuscript","ve_bias_vs_sample.jpg"),height = 5, width = 7)
+ggsave(here::here("figures","manuscript","Figure3.jpg"),height = 6, width = 7)
