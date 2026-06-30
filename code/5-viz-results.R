@@ -338,8 +338,8 @@ dfs <- map(dfs, ~ .x %>%
                                       labels = c("Main",
                                                  "VEinf = 0%","VEinf = 20%",
                                                  "VEdis = 30%","VEdis = 50%",
-                                                 "0% reduction\nin severity",
-                                                 "30% reduction\nin severity",
+                                                 "VEmsd = 40%",
+                                                 "VEmsd = 80%",
                                                  "0% reduction\nin pathogen quantity",
                                                  "20% reduction\nin pathogen quantity"))))
 
@@ -365,10 +365,10 @@ f.ve.plot("VEdis = 50%")
 ggsave(here::here("figures","ve across scenarios","ve_obs_true_vedis50.jpg"),width = 14, height = 8)
 
 f.ve.plot("0% reduction\nin severity")
-ggsave(here::here("figures","ve across scenarios","ve_obs_true_sev0.jpg"),width = 14, height = 8)
+ggsave(here::here("figures","ve across scenarios","ve_obs_true_vemsd40.jpg"),width = 14, height = 8)
 
 f.ve.plot("30% reduction\nin severity")
-ggsave(here::here("figures","ve across scenarios","ve_obs_true_sev30.jpg"),width = 14, height = 8)
+ggsave(here::here("figures","ve across scenarios","ve_obs_true_vemsd80.jpg"),width = 14, height = 8)
 
 f.ve.plot("0% reduction\nin pathogen quantity")
 ggsave(here::here("figures","ve across scenarios","ve_obs_true_ct0.jpg"),width = 14, height = 8)
