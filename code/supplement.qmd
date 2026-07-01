@@ -76,16 +76,17 @@ main.ve.tbl <- ve_df %>%
   filter(scenario == "Main") %>%
   filter(measure == "Observed VE" |
            (measure == "True VE" & grepl("^Endpoint 1:", endpoint))) %>%
-  mutate(measure = factor(measure, levels = c("True VE","Observed VE"))) %>%
-  mutate(val = ifelse(measure == "True VE",
+  mutate(endpoint = ifelse(measure == "True VE" & grepl("^Endpoint 1:", endpoint),"AATrue VE",endpoint)) %>%
+  mutate(val = ifelse(endpoint == "AATrue VE",
     paste0(sprintf("%.1f", 100*mean), "%"),
     paste0(sprintf("%.1f", 100*mean), "% (",
            sprintf("%.1f", 100*lower), ", ",
            sprintf("%.1f", 100*upper), ")"))) %>%
-  select(severity, country_id, endpoint, measure, val) %>%
-  distinct() %>% arrange(severity, country_id, endpoint, measure) %>%
-  pivot_wider(names_from = c("endpoint","measure"), values_from = "val",
-              names_sep = "|||")
+  select(severity, country_id, endpoint, val) %>%
+  distinct() %>% arrange(severity, country_id, endpoint) %>%
+  pivot_wider(names_from = c("endpoint"), values_from = "val",
+              names_sep = "|||") |> 
+  rename(`True VE` = `AATrue VE`)
 
 main.ve.bias.tbl <- ve_df %>%
   filter(scenario == "Main", measure == "VE Bias") %>%
@@ -135,7 +136,7 @@ sample.tbl <- sample.df %>%
 format_ep <- function(ep_name) {
   ep <- trimws(gsub("  +", " ", gsub("[\n]", " ", ep_name)))
   ep <- sub("(Endpoint [^:]+:) +", "\\1\n", ep)
-  ep <- gsub(" \\no ", " no\n", ep)
+  ep <- gsub("no ", "no\n", ep)
   lines <- strsplit(ep, "\n")[[1]]
   paste0("\\makecell{", paste(lines, collapse = "\\tbr{}"), "}")
 }
@@ -251,7 +252,7 @@ make_ep_measure_kable(
 
 ```{r tbl2}
 #| echo: false
-make_ep_measure_kable(
+make_ep_kable(
   df      = main.ve.tbl,
   id_cols = c("severity", "country_id"),
   caption = paste0(
