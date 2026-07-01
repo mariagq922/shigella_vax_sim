@@ -1,0 +1,336 @@
+---
+title: "Supplementary Tables and Figures"
+format:
+  pdf:
+    documentclass: article
+    toc: false
+    number-sections: false
+    fontsize: 10pt
+    geometry: "left=2.5cm,right=2.5cm,top=2.5cm,bottom=2.5cm"
+    include-in-header:
+      text: |
+        \usepackage{booktabs}
+        \usepackage{pdflscape}
+        \usepackage{array}
+        \usepackage{makecell}
+        \usepackage{float}
+        \usepackage{caption}
+        \usepackage{tocloft}
+        \captionsetup[table]{labelformat=empty, skip=6pt}
+        \setlength{\cfttabindent}{0pt}
+        \setlength{\cfttabnumwidth}{0pt}
+        \renewcommand{\listtablename}{Table of Contents}
+        \newcommand{\tbr}{\\}
+        \newcommand{\pct}{\%}
+---
+
+```{r setup}
+#| include: false
+
+pacman::p_load(dplyr, tidyr, scales, purrr, stringr, here, knitr, kableExtra)
+
+# ── Data ──────────────────────────────────────────────────────────────────────
+ss.df     <- readRDS(here::here("clean data", "sens_spec_results.RDS"))
+inc_df    <- readRDS(here::here("clean data", "inc_results3.RDS"))
+risk_df   <- readRDS(here::here("clean data", "risk_results3.RDS"))
+ve_df     <- readRDS(here::here("clean data", "ve_results3.RDS"))
+sample.df <- readRDS(here::here("clean data", "sample_sizes3.RDS"))
+
+# ── Label updates ─────────────────────────────────────────────────────────────
+datasets <- c("ss.df", "inc_df", "risk_df", "ve_df", "sample.df")
+for (d in datasets) {
+  temp <- get(d)
+  temp$severity[temp$severity == "MAL-ED Score >=6"] <- "Severity score >=6"
+  if ("endpoint" %in% names(temp))
+    temp$endpoint <- gsub("Endpoint Culture", "Endpoint 5", temp$endpoint)
+  assign(d, temp)
+}
+
+# ── Scenario factor labels ─────────────────────────────────────────────────────
+dfs <- list(ss.df, inc_df, risk_df, ve_df, sample.df)
+dfs <- map(dfs, ~ .x %>%
+  mutate(scenario = factor(scenario,
+    levels = c("Main","VE.inf0.0","VE.inf0.2","VE.dis0.3","VE.dis0.5",
+               "VE.sev0.0","VE.sev0.3","VE.ct0.0","VE.ct0.2"),
+    labels = c("Main","VEinf = 0%","VEinf = 20%","VEdis = 30%","VEdis = 50%",
+               "VEmsd = 40%","VEmsd = 80%",
+               "0% reduction in pathogen quantity",
+               "20% reduction in pathogen quantity"))))
+ss.df <- dfs[[1]]; inc_df <- dfs[[2]]; risk_df <- dfs[[3]]
+ve_df  <- dfs[[4]]; sample.df <- dfs[[5]]
+
+# ── Build tables ──────────────────────────────────────────────────────────────
+# names_sep = "|||" lets helpers split endpoint from measure cleanly
+
+main.ss.tbl <- ss.df %>%
+  filter(scenario == "Main") %>%
+  mutate(val = paste0(sprintf("%.1f", 100*mean), "% (",
+                      sprintf("%.1f", 100*lower), ", ",
+                      sprintf("%.1f", 100*upper), ")")) %>%
+  select(severity, country_id, endpoint, measure, val) %>%
+  distinct() %>% arrange(severity, country_id, endpoint, measure) %>%
+  pivot_wider(names_from = c("endpoint","measure"), values_from = "val",
+              names_sep = "|||")
+
+main.ve.tbl <- ve_df %>%
+  filter(scenario == "Main") %>%
+  filter(measure == "Observed VE" |
+           (measure == "True VE" & grepl("^Endpoint 1:", endpoint))) %>%
+  mutate(measure = factor(measure, levels = c("True VE","Observed VE"))) %>%
+  mutate(val = ifelse(measure == "True VE",
+    paste0(sprintf("%.1f", 100*mean), "%"),
+    paste0(sprintf("%.1f", 100*mean), "% (",
+           sprintf("%.1f", 100*lower), ", ",
+           sprintf("%.1f", 100*upper), ")"))) %>%
+  select(severity, country_id, endpoint, measure, val) %>%
+  distinct() %>% arrange(severity, country_id, endpoint, measure) %>%
+  pivot_wider(names_from = c("endpoint","measure"), values_from = "val",
+              names_sep = "|||")
+
+main.ve.bias.tbl <- ve_df %>%
+  filter(scenario == "Main", measure == "VE Bias") %>%
+  mutate(val = paste0(sprintf("%.1f", 100*mean), "% (",
+                      sprintf("%.1f", 100*lower), ", ",
+                      sprintf("%.1f", 100*upper), ")")) %>%
+  select(severity, country_id, endpoint, val) %>%
+  distinct() %>% arrange(severity, country_id, endpoint) %>%
+  pivot_wider(names_from = "endpoint", values_from = "val")
+
+ss.tbl <- ss.df %>%
+  group_by(severity, scenario, endpoint, measure) %>%
+  mutate(range = paste0(sprintf("%.1f", 100*min(mean)), " - ",
+                        sprintf("%.1f", 100*max(mean)))) %>%
+  select(severity, scenario, endpoint, measure, range) %>%
+  distinct() %>% arrange(severity, endpoint, measure) %>%
+  pivot_wider(names_from = c("endpoint","measure"), values_from = "range",
+              names_sep = "|||")
+
+ve.bias.tbl <- ve_df %>%
+  filter(measure == "VE Bias") %>%
+  group_by(severity, scenario, endpoint) %>%
+  mutate(range = paste0(sprintf("%.1f", 100*min(mean)), " - ",
+                        sprintf("%.1f", 100*max(mean)))) %>%
+  select(severity, scenario, endpoint, range) %>%
+  distinct() %>% arrange(severity, endpoint) %>%
+  pivot_wider(names_from = "endpoint", values_from = "range")
+
+sample.tbl <- sample.df %>%
+  group_by(scenario) %>%
+  mutate(
+    min_n    = min(ntotal),
+    pct_diff = (ntotal - min_n) / ((ntotal + min_n) / 2)) %>%
+  group_by(severity, scenario, endpoint) %>%
+  mutate(
+    range    = paste0(sprintf("%.1f", 100*min(pct_diff)), "% - ",
+                      sprintf("%.1f", 100*max(pct_diff)), "%")) %>%
+  select(severity, scenario, endpoint, range) %>%
+  distinct() %>% arrange(severity, endpoint, scenario) %>%
+  pivot_wider(names_from = "endpoint", values_from = "range")
+
+# ── Formatting helpers ────────────────────────────────────────────────────────
+
+# Convert endpoint name to \makecell{} with logical line breaks.
+# Uses \tbr{} (defined in preamble as \\) instead of \\ directly, so
+# pandoc never sees the double-backslash and cannot mangle it.
+format_ep <- function(ep_name) {
+  ep <- trimws(gsub("  +", " ", gsub("[\n]", " ", ep_name)))
+  ep <- sub("(Endpoint [^:]+:) +", "\\1\n", ep)
+  ep <- gsub(" \\no ", " no\n", ep)
+  lines <- strsplit(ep, "\n")[[1]]
+  paste0("\\makecell{", paste(lines, collapse = "\\tbr{}"), "}")
+}
+
+# Escape % -> \pct{} in all character/factor columns.
+# Uses \pct{} (defined in preamble as \%) instead of \% directly, so
+# pandoc cannot convert \% back to a bare % (LaTeX comment character).
+esc <- function(df) {
+  as.data.frame(lapply(df, function(col) {
+    if (is.character(col) || is.factor(col))
+      gsub("%", "\\pct{}", as.character(col), fixed = TRUE)
+    else col
+  }), check.names = FALSE, stringsAsFactors = FALSE)
+}
+
+id_label <- function(col) switch(col,
+  country_id = "Country", scenario = "Vaccine Scenario", col)
+
+# Two-level header: endpoint (spanning) + measure (per-column)
+# Used for Tables 1, 2, 4
+make_ep_measure_kable <- function(df, id_cols, caption, fontsize = 9,
+                                  id_col_width = NULL) {
+  ep_cols  <- setdiff(names(df), id_cols)
+  parts    <- strsplit(ep_cols, "|||", fixed = TRUE)
+  ep_raw   <- sapply(parts, `[`, 1)
+  measures <- sapply(parts, `[`, 2)
+  ep_latex <- sapply(ep_raw, format_ep, USE.NAMES = FALSE)
+
+  sev_rle    <- rle(as.character(df[[id_cols[1]]]))
+  display_df <- esc(df[, c(id_cols[-1], ep_cols), drop = FALSE])
+  id_disp    <- sapply(id_cols[-1], id_label, USE.NAMES = FALSE)
+
+  ep_rle   <- rle(ep_latex)
+  span_vec <- c(setNames(rep(1L, length(id_disp)), id_disp),
+                setNames(ep_rle$lengths, ep_rle$values))
+
+  k <- kable(display_df, format = "latex", booktabs = TRUE,
+             caption = caption, col.names = c(id_disp, measures),
+             linesep = "", escape = FALSE) %>%
+    kable_styling(latex_options = c("scale_down", "HOLD_position"),
+                  font_size = fontsize, full_width = FALSE) %>%
+    add_header_above(span_vec, bold = TRUE, escape = FALSE)
+
+  if (!is.null(id_col_width))
+    k <- column_spec(k, 1, width = id_col_width)
+
+  row_start <- 1L
+  for (i in seq_along(sev_rle$lengths)) {
+    k <- pack_rows(k, sev_rle$values[i], row_start,
+                   row_start + sev_rle$lengths[i] - 1L,
+                   bold = TRUE, hline_before = TRUE, escape = TRUE)
+    row_start <- row_start + sev_rle$lengths[i]
+  }
+  landscape(k)
+}
+
+# Single-level header: endpoint only
+# Used for Tables 3, 5, 6
+make_ep_kable <- function(df, id_cols, caption, fontsize = 9,
+                           id_col_width = NULL) {
+  ep_cols    <- setdiff(names(df), id_cols)
+  ep_latex   <- sapply(ep_cols, format_ep, USE.NAMES = FALSE)
+
+  sev_rle    <- rle(as.character(df[[id_cols[1]]]))
+  display_df <- esc(df[, c(id_cols[-1], ep_cols), drop = FALSE])
+  id_disp    <- sapply(id_cols[-1], id_label, USE.NAMES = FALSE)
+
+  k <- kable(display_df, format = "latex", booktabs = TRUE,
+             caption = caption, col.names = c(id_disp, ep_latex),
+             linesep = "", escape = FALSE) %>%
+    kable_styling(latex_options = c("scale_down", "HOLD_position"),
+                  font_size = fontsize, full_width = FALSE)
+
+  if (!is.null(id_col_width))
+    k <- column_spec(k, 1, width = id_col_width)
+
+  row_start <- 1L
+  for (i in seq_along(sev_rle$lengths)) {
+    k <- pack_rows(k, sev_rle$values[i], row_start,
+                   row_start + sev_rle$lengths[i] - 1L,
+                   bold = TRUE, hline_before = TRUE, escape = TRUE)
+    row_start <- row_start + sev_rle$lengths[i]
+  }
+  landscape(k)
+}
+```
+
+\listoftables
+
+\clearpage
+
+```{=latex}
+\newgeometry{left=0.75cm,right=0.75cm,top=1.5cm,bottom=1.5cm}
+\setlength{\tabcolsep}{2pt}
+```
+
+```{r tbl1}
+#| echo: false
+make_ep_measure_kable(
+  df      = main.ss.tbl,
+  id_cols = c("severity", "country_id"),
+  caption = paste0(
+    "Supplementary Table 1. Sensitivity and specificity of each proposed endpoint ",
+    "to distinguish true Shigella diarrhea of any severity (all diarrhea), Shigella ",
+    "diarrhea that met the GEMS MSD criteria, and Shigella diarrhea with a severity ",
+    "score >=6. Values are mean (95\\% simulation interval) across countries for the ",
+    "main vaccine scenario."),
+  fontsize = 9
+)
+```
+
+\clearpage
+
+```{r tbl2}
+#| echo: false
+make_ep_measure_kable(
+  df      = main.ve.tbl,
+  id_cols = c("severity", "country_id"),
+  caption = paste0(
+    "Supplementary Table 2. True and observed vaccine efficacy (VE) when estimated ",
+    "using each endpoint, for Shigella diarrhea of any severity (all diarrhea), ",
+    "Shigella diarrhea that met the GEMS MSD criteria, and Shigella diarrhea with a ",
+    "severity score >=6. True VE (shown for Endpoint 1 only, as it is consistent ",
+    "across endpoints) is the mean across simulation iterations. Observed VE is ",
+    "mean (95\\% simulation interval). Main vaccine scenario."),
+  fontsize = 9
+)
+```
+
+\clearpage
+
+```{r tbl3}
+#| echo: false
+make_ep_kable(
+  df      = main.ve.bias.tbl,
+  id_cols = c("severity", "country_id"),
+  caption = paste0(
+    "Supplementary Table 3. Bias in observed VE for Shigella diarrhea of any ",
+    "severity (all diarrhea), Shigella diarrhea that met the GEMS MSD criteria, ",
+    "and Shigella diarrhea with a severity score >=6 when using different trial ",
+    "endpoints. Bias is measured as the absolute difference between observed and ",
+    "true VE. Values are mean (95\\% simulation interval). Main vaccine scenario."),
+  fontsize = 9
+)
+```
+
+\clearpage
+
+```{r tbl4}
+#| echo: false
+make_ep_measure_kable(
+  df           = ss.tbl,
+  id_cols      = c("severity", "scenario"),
+  caption      = paste0(
+    "Supplementary Table 4. Range of mean sensitivity and specificity across ",
+    "countries, comparing the main vaccine scenario to varying each vaccine effect ",
+    "to higher and lower values than those in the main scenario."),
+  fontsize     = 9,
+  id_col_width = "2.2cm"
+)
+```
+
+\clearpage
+
+```{r tbl5}
+#| echo: false
+make_ep_kable(
+  df           = ve.bias.tbl,
+  id_cols      = c("severity", "scenario"),
+  caption      = paste0(
+    "Supplementary Table 5. Range of mean bias in observed VE across countries, ",
+    "comparing the main vaccine scenario to varying each vaccine effect to higher ",
+    "and lower values than those in the main scenario. Bias is measured as the ",
+    "absolute difference between observed and true VE."),
+  fontsize     = 9,
+  id_col_width = "2.2cm"
+)
+```
+
+\clearpage
+
+```{r tbl6}
+#| echo: false
+make_ep_kable(
+  df           = sample.tbl,
+  id_cols      = c("severity", "scenario"),
+  caption      = paste0(
+    "Supplementary Table 6. Range of percent difference in required trial size ",
+    "across countries relative to the smallest trial size within each vaccine ",
+    "scenario, to detect an average difference in observed Shigella diarrhea risk ",
+    "between vaccine and placebo groups with 80\\% power. Percent difference is ",
+    "calculated as $(n - n_{min}) / ((n + n_{min}) / 2)$, where $n_{min}$ is the ",
+    "smallest sample size among countries within each scenario. Trial sizes assume ",
+    "every Shigella diarrhea episode defined by each endpoint is detected."),
+  fontsize     = 9,
+  id_col_width = "2.2cm"
+)
+```
