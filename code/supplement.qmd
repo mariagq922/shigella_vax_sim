@@ -60,15 +60,46 @@ ss.df <- dfs[[1]]; inc_df <- dfs[[2]]; risk_df <- dfs[[3]]
 ve_df  <- dfs[[4]]; sample.df <- dfs[[5]]
 
 # ── Build tables ──────────────────────────────────────────────────────────────
-# names_sep = "|||" lets helpers split endpoint from measure cleanly
+# ── CI values use \makecell{est\pct{}\tbr{}(lo, hi)} so the 95% SI appears
+# on a separate line. \pct{} and \tbr{} are preamble macros safe through pandoc.
 
-# Tables 1A & 1B: Sensitivity and Specificity separately (main scenario)
+# Helper: two-line CI cell value
+ci_val <- function(mn, lo, hi)
+  paste0("\\makecell{", sprintf("%.1f", 100*mn), "\\pct{}\\tbr{}(",
+         sprintf("%.1f", 100*lo), ", ", sprintf("%.1f", 100*hi), ")}")
+
+# Helper: assign scenario group and abbreviated label for Tables 4-6
+add_scenario_labels <- function(df) {
+  df %>% mutate(
+    scenario_group = factor(case_when(
+      as.character(scenario) == "Main"       ~ "Main",
+      grepl("VEinf", as.character(scenario)) ~ "VE against infection",
+      grepl("VEdis", as.character(scenario)) ~ "VE against disease",
+      grepl("VEmsd", as.character(scenario)) ~ "Target VE against MSD",
+      TRUE                                   ~ "Reduction in pathogen quantity"),
+      levels = c("Main", "VE against infection", "VE against disease",
+                 "Target VE against MSD", "Reduction in pathogen quantity")),
+    # Abbreviated scenario label (group header provides context)
+    scenario_short = case_when(
+      as.character(scenario) == "Main"        ~ "Main",
+      grepl("= 0%",  as.character(scenario))  ~ "0%",
+      grepl("= 20%", as.character(scenario))  ~ "20%",
+      grepl("= 30%", as.character(scenario))  ~ "30%",
+      grepl("= 50%", as.character(scenario))  ~ "50%",
+      grepl("= 40%", as.character(scenario))  ~ "40%",
+      grepl("= 80%", as.character(scenario))  ~ "80%",
+      grepl("^0%",   as.character(scenario))  ~ "0%",
+      grepl("^20%",  as.character(scenario))  ~ "20%",
+      TRUE ~ as.character(scenario)
+    )
+  )
+}
+
+# Tables 1A & 1B: sensitivity / specificity (main scenario), two-line CI values
 make_ss_tbl <- function(m) {
   ss.df %>%
     filter(scenario == "Main", measure == m) %>%
-    mutate(val = paste0(sprintf("%.1f", 100*mean), "% (",
-                        sprintf("%.1f", 100*lower), ", ",
-                        sprintf("%.1f", 100*upper), ")")) %>%
+    mutate(val = ci_val(mean, lower, upper)) %>%
     select(severity, country_id, endpoint, val) %>%
     distinct() %>% arrange(severity, country_id, endpoint) %>%
     pivot_wider(names_from = "endpoint", values_from = "val")
@@ -76,66 +107,74 @@ make_ss_tbl <- function(m) {
 main.ss.sens.tbl <- make_ss_tbl("Sensitivity")
 main.ss.spec.tbl <- make_ss_tbl("Specificity")
 
+# Table 2: True VE (single line) and Observed VE (two-line CI)
 main.ve.tbl <- ve_df %>%
   filter(scenario == "Main") %>%
   filter(measure == "Observed VE" |
            (measure == "True VE" & grepl("^Endpoint 1:", endpoint))) %>%
-  mutate(endpoint = ifelse(measure == "True VE" & grepl("^Endpoint 1:", endpoint),"AATrue VE",endpoint)) %>%
+  mutate(endpoint = ifelse(measure == "True VE" & grepl("^Endpoint 1:", endpoint),
+                           "AATrue VE", endpoint)) %>%
   mutate(val = ifelse(endpoint == "AATrue VE",
-    paste0(sprintf("%.1f", 100*mean), "%"),
-    paste0(sprintf("%.1f", 100*mean), "% (",
-           sprintf("%.1f", 100*lower), ", ",
-           sprintf("%.1f", 100*upper), ")"))) %>%
+    paste0("\\makecell{", sprintf("%.1f", 100*mean), "\\pct{}}"),
+    ci_val(mean, lower, upper))) %>%
   select(severity, country_id, endpoint, val) %>%
   distinct() %>% arrange(severity, country_id, endpoint) %>%
-  pivot_wider(names_from = c("endpoint"), values_from = "val",
-              names_sep = "|||") |> 
+  pivot_wider(names_from = "endpoint", values_from = "val",
+              names_sep = "|||") |>
   rename(`True VE` = `AATrue VE`)
 
+# Table 3: VE bias (two-line CI values)
 main.ve.bias.tbl <- ve_df %>%
   filter(scenario == "Main", measure == "VE Bias") %>%
-  mutate(val = paste0(sprintf("%.1f", 100*mean), "% (",
-                      sprintf("%.1f", 100*lower), ", ",
-                      sprintf("%.1f", 100*upper), ")")) %>%
+  mutate(val = ci_val(mean, lower, upper)) %>%
   select(severity, country_id, endpoint, val) %>%
   distinct() %>% arrange(severity, country_id, endpoint) %>%
   pivot_wider(names_from = "endpoint", values_from = "val")
 
-# Tables 4A & 4B: Sensitivity and Specificity ranges separately (all scenarios)
+# Tables 4A & 4B: sens/spec ranges — severity column, scenario group headers
 make_ss_range_tbl <- function(m) {
   ss.df %>%
-    group_by(severity, scenario, endpoint) %>%
     filter(measure == m) %>%
+    group_by(severity, scenario, endpoint) %>%
     mutate(range = paste0(sprintf("%.1f", 100*min(mean)), " - ",
                           sprintf("%.1f", 100*max(mean)))) %>%
     select(severity, scenario, endpoint, range) %>%
-    distinct() %>% arrange(severity, endpoint) %>%
-    pivot_wider(names_from = "endpoint", values_from = "range")
+    distinct() %>%
+    add_scenario_labels() %>%
+    arrange(severity, scenario_group, scenario) %>%
+    pivot_wider(names_from = "endpoint", values_from = "range") %>%
+    select(severity, scenario_group, scenario_short, everything())
 }
 ss.sens.tbl <- make_ss_range_tbl("Sensitivity")
 ss.spec.tbl <- make_ss_range_tbl("Specificity")
 
+# Table 5: VE bias ranges — severity column, scenario group headers
 ve.bias.tbl <- ve_df %>%
   filter(measure == "VE Bias") %>%
   group_by(severity, scenario, endpoint) %>%
   mutate(range = paste0(sprintf("%.1f", 100*min(mean)), " - ",
                         sprintf("%.1f", 100*max(mean)))) %>%
   select(severity, scenario, endpoint, range) %>%
-  distinct() %>% arrange(severity, endpoint) %>%
-  pivot_wider(names_from = "endpoint", values_from = "range")
+  distinct() %>%
+  add_scenario_labels() %>%
+  arrange(severity, scenario_group, scenario) %>%
+  pivot_wider(names_from = "endpoint", values_from = "range") %>%
+  select(severity, scenario_group, scenario_short, everything())
 
+# Table 6: sample size % differences — severity column, scenario group headers
 sample.tbl <- sample.df %>%
   group_by(scenario) %>%
-  mutate(
-    min_n    = min(ntotal),
-    pct_diff = (ntotal - min_n) / ((ntotal + min_n) / 2)) %>%
+  mutate(min_n    = min(ntotal),
+         pct_diff = (ntotal - min_n) / ((ntotal + min_n) / 2)) %>%
   group_by(severity, scenario, endpoint) %>%
-  mutate(
-    range    = paste0(sprintf("%.1f", 100*min(pct_diff)), "% - ",
-                      sprintf("%.1f", 100*max(pct_diff)), "%")) %>%
+  mutate(range = paste0(sprintf("%.1f", 100*min(pct_diff)), "% - ",
+                        sprintf("%.1f", 100*max(pct_diff)), "%")) %>%
   select(severity, scenario, endpoint, range) %>%
-  distinct() %>% arrange(severity, endpoint, scenario) %>%
-  pivot_wider(names_from = "endpoint", values_from = "range")
+  distinct() %>%
+  add_scenario_labels() %>%
+  arrange(severity, scenario_group, scenario) %>%
+  pivot_wider(names_from = "endpoint", values_from = "range") %>%
+  select(severity, scenario_group, scenario_short, everything())
 
 # ── Formatting helpers ────────────────────────────────────────────────────────
 
@@ -162,54 +201,34 @@ esc <- function(df) {
 }
 
 id_label <- function(col) switch(col,
-  country_id = "Country", scenario = "Vaccine Scenario", col)
+  country_id = "Country", scenario = "Vaccine Scenario",
+  severity = "Severity", col)
 
-# Two-level header: endpoint (spanning) + measure (per-column)
-# Used for Tables 1, 2, 4
-make_ep_measure_kable <- function(df, id_cols, caption, fontsize = 9,
-                                  id_col_width = NULL) {
-  ep_cols  <- setdiff(names(df), id_cols)
-  parts    <- strsplit(ep_cols, "|||", fixed = TRUE)
-  ep_raw   <- sapply(parts, `[`, 1)
-  measures <- sapply(parts, `[`, 2)
-  ep_latex <- sapply(ep_raw, format_ep, USE.NAMES = FALSE)
-
-  sev_rle    <- rle(as.character(df[[id_cols[1]]]))
-  display_df <- esc(df[, c(id_cols[-1], ep_cols), drop = FALSE])
-  id_disp    <- sapply(id_cols[-1], id_label, USE.NAMES = FALSE)
-
-  ep_rle   <- rle(ep_latex)
-  span_vec <- c(setNames(rep(1L, length(id_disp)), id_disp),
-                setNames(ep_rle$lengths, ep_rle$values))
-
-  k <- kable(display_df, format = "latex", booktabs = TRUE,
-             caption = caption, col.names = c(id_disp, measures),
-             linesep = "", escape = FALSE) %>%
-    kable_styling(latex_options = c("scale_down", "HOLD_position"),
-                  font_size = fontsize, full_width = FALSE) %>%
-    add_header_above(span_vec, bold = TRUE, escape = FALSE)
-
-  if (!is.null(id_col_width))
-    k <- column_spec(k, 1, width = id_col_width)
-
-  row_start <- 1L
-  for (i in seq_along(sev_rle$lengths)) {
-    k <- pack_rows(k, sev_rle$values[i], row_start,
-                   row_start + sev_rle$lengths[i] - 1L,
-                   bold = TRUE, hline_before = TRUE, escape = TRUE)
-    row_start <- row_start + sev_rle$lengths[i]
-  }
-  landscape(k)
+# Endpoint name → \makecell{} with line breaks (uses preamble macros).
+format_ep <- function(ep_name) {
+  ep <- trimws(gsub("  +", " ", gsub("[\n]", " ", ep_name)))
+  ep <- sub("(Endpoint [^:]+:) +", "\\1\n", ep)
+  ep <- gsub("no ", "no\n", ep)
+  lines <- strsplit(ep, "\n")[[1]]
+  paste0("\\makecell{", paste(lines, collapse = "\\tbr{}"), "}")
 }
 
-# Single-level header: endpoint only
-# Used for Tables 3, 5, 6
+# Escape % → \pct{} so the LaTeX macro survives pandoc processing.
+esc <- function(df) {
+  as.data.frame(lapply(df, function(col) {
+    if (is.character(col) || is.factor(col))
+      gsub("%", "\\pct{}", as.character(col), fixed = TRUE)
+    else col
+  }), check.names = FALSE, stringsAsFactors = FALSE)
+}
+
+# Standard landscape kable — pack_rows on id_cols[1], displays id_cols[-1].
+# id_col_widths: named list e.g. list("1"="2cm","2"="1cm") for column widths.
 make_ep_kable <- function(df, id_cols, caption, fontsize = 9,
-                           id_col_width = NULL) {
+                           id_col_widths = NULL) {
   ep_cols    <- setdiff(names(df), id_cols)
   ep_latex   <- sapply(ep_cols, format_ep, USE.NAMES = FALSE)
-
-  sev_rle    <- rle(as.character(df[[id_cols[1]]]))
+  grp_rle    <- rle(as.character(df[[id_cols[1]]]))
   display_df <- esc(df[, c(id_cols[-1], ep_cols), drop = FALSE])
   id_disp    <- sapply(id_cols[-1], id_label, USE.NAMES = FALSE)
 
@@ -219,15 +238,60 @@ make_ep_kable <- function(df, id_cols, caption, fontsize = 9,
     kable_styling(latex_options = c("scale_down", "HOLD_position"),
                   font_size = fontsize, full_width = FALSE)
 
-  if (!is.null(id_col_width))
-    k <- column_spec(k, 1, width = id_col_width)
+  if (!is.null(id_col_widths))
+    for (nm in names(id_col_widths))
+      k <- column_spec(k, as.integer(nm), width = id_col_widths[[nm]])
 
   row_start <- 1L
-  for (i in seq_along(sev_rle$lengths)) {
-    k <- pack_rows(k, sev_rle$values[i], row_start,
-                   row_start + sev_rle$lengths[i] - 1L,
+  for (i in seq_along(grp_rle$lengths)) {
+    k <- pack_rows(k, grp_rle$values[i], row_start,
+                   row_start + grp_rle$lengths[i] - 1L,
                    bold = TRUE, hline_before = TRUE, escape = TRUE)
-    row_start <- row_start + sev_rle$lengths[i]
+    row_start <- row_start + grp_rle$lengths[i]
+  }
+  landscape(k)
+}
+
+# Specialist kable for Tables 4-6:
+#   - severity repeats as a left column (sorted first)
+#   - scenario group categories appear as pack_rows headers within each severity
+#   - individual scenario values listed below each group header
+#   - \midrule separates severity sections
+make_scenario_kable <- function(df, caption, fontsize = 9) {
+  # df columns: severity | scenario_group (factor) | scenario_short | endpoints
+  ep_cols   <- setdiff(names(df), c("severity", "scenario_group", "scenario_short"))
+  ep_latex  <- sapply(ep_cols, format_ep, USE.NAMES = FALSE)
+
+  disp_df   <- esc(df[, c("severity", "scenario_short", ep_cols), drop = FALSE])
+  col_names <- c("Severity", "Vaccine Scenario", ep_latex)
+
+  k <- kable(disp_df, format = "latex", booktabs = TRUE,
+             caption = caption, col.names = col_names,
+             linesep = "", escape = FALSE) %>%
+    kable_styling(latex_options = c("scale_down", "HOLD_position"),
+                  font_size = fontsize, full_width = FALSE) %>%
+    column_spec(1, width = "2cm") %>%
+    column_spec(2, width = "1cm")
+
+  severities <- unique(df$severity)
+  row_cursor <- 1L
+
+  for (si in seq_along(severities)) {
+    sev_df  <- df[df$severity == severities[si], ]
+    grp_rle <- rle(as.character(sev_df$scenario_group))
+
+    for (g in seq_along(grp_rle$lengths)) {
+      grp_n     <- grp_rle$lengths[g]
+      grp_label <- grp_rle$values[g]
+      if (grp_label != "Main") {
+        k <- pack_rows(k, grp_label, row_cursor, row_cursor + grp_n - 1L,
+                       bold = TRUE, hline_before = FALSE, escape = TRUE)
+      }
+      row_cursor <- row_cursor + grp_n
+    }
+    # Midrule between severity sections
+    if (si < length(severities))
+      k <- row_spec(k, row_cursor - 1L, extra_latex_after = "\\midrule")
   }
   landscape(k)
 }
@@ -313,15 +377,13 @@ make_ep_kable(
 
 ```{r tbl4a}
 #| echo: false
-make_ep_kable(
-  df           = ss.sens.tbl,
-  id_cols      = c("severity", "scenario"),
-  caption      = paste0(
+make_scenario_kable(
+  df      = ss.sens.tbl,
+  caption = paste0(
     "Supplementary Table 4A. Range of mean sensitivity across countries, comparing ",
     "the main vaccine scenario to varying each vaccine effect to higher and lower ",
     "values than those in the main scenario."),
-  fontsize     = 9,
-  id_col_width = "2.2cm"
+  fontsize = 9
 )
 ```
 
@@ -329,15 +391,13 @@ make_ep_kable(
 
 ```{r tbl4b}
 #| echo: false
-make_ep_kable(
-  df           = ss.spec.tbl,
-  id_cols      = c("severity", "scenario"),
-  caption      = paste0(
+make_scenario_kable(
+  df      = ss.spec.tbl,
+  caption = paste0(
     "Supplementary Table 4B. Range of mean specificity across countries, comparing ",
     "the main vaccine scenario to varying each vaccine effect to higher and lower ",
     "values than those in the main scenario."),
-  fontsize     = 9,
-  id_col_width = "2.2cm"
+  fontsize = 9
 )
 ```
 
@@ -345,16 +405,14 @@ make_ep_kable(
 
 ```{r tbl5}
 #| echo: false
-make_ep_kable(
-  df           = ve.bias.tbl,
-  id_cols      = c("severity", "scenario"),
-  caption      = paste0(
+make_scenario_kable(
+  df      = ve.bias.tbl,
+  caption = paste0(
     "Supplementary Table 5. Range of mean bias in observed VE across countries, ",
     "comparing the main vaccine scenario to varying each vaccine effect to higher ",
     "and lower values than those in the main scenario. Bias is measured as the ",
     "absolute difference between observed and true VE."),
-  fontsize     = 9,
-  id_col_width = "2.2cm"
+  fontsize = 9
 )
 ```
 
@@ -362,10 +420,9 @@ make_ep_kable(
 
 ```{r tbl6}
 #| echo: false
-make_ep_kable(
-  df           = sample.tbl,
-  id_cols      = c("severity", "scenario"),
-  caption      = paste0(
+make_scenario_kable(
+  df      = sample.tbl,
+  caption = paste0(
     "Supplementary Table 6. Range of percent difference in required trial size ",
     "across countries relative to the smallest trial size within each vaccine ",
     "scenario, to detect an average difference in observed Shigella diarrhea risk ",
@@ -373,7 +430,6 @@ make_ep_kable(
     "calculated as $(n - n_{min}) / ((n + n_{min}) / 2)$, where $n_{min}$ is the ",
     "smallest sample size among countries within each scenario. Trial sizes assume ",
     "every Shigella diarrhea episode defined by each endpoint is detected."),
-  fontsize     = 9,
-  id_col_width = "2.2cm"
+  fontsize = 9
 )
 ```
