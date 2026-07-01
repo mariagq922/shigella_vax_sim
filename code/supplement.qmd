@@ -62,15 +62,19 @@ ve_df  <- dfs[[4]]; sample.df <- dfs[[5]]
 # ── Build tables ──────────────────────────────────────────────────────────────
 # names_sep = "|||" lets helpers split endpoint from measure cleanly
 
-main.ss.tbl <- ss.df %>%
-  filter(scenario == "Main") %>%
-  mutate(val = paste0(sprintf("%.1f", 100*mean), "% (",
-                      sprintf("%.1f", 100*lower), ", ",
-                      sprintf("%.1f", 100*upper), ")")) %>%
-  select(severity, country_id, endpoint, measure, val) %>%
-  distinct() %>% arrange(severity, country_id, endpoint, measure) %>%
-  pivot_wider(names_from = c("endpoint","measure"), values_from = "val",
-              names_sep = "|||")
+# Tables 1A & 1B: Sensitivity and Specificity separately (main scenario)
+make_ss_tbl <- function(m) {
+  ss.df %>%
+    filter(scenario == "Main", measure == m) %>%
+    mutate(val = paste0(sprintf("%.1f", 100*mean), "% (",
+                        sprintf("%.1f", 100*lower), ", ",
+                        sprintf("%.1f", 100*upper), ")")) %>%
+    select(severity, country_id, endpoint, val) %>%
+    distinct() %>% arrange(severity, country_id, endpoint) %>%
+    pivot_wider(names_from = "endpoint", values_from = "val")
+}
+main.ss.sens.tbl <- make_ss_tbl("Sensitivity")
+main.ss.spec.tbl <- make_ss_tbl("Specificity")
 
 main.ve.tbl <- ve_df %>%
   filter(scenario == "Main") %>%
@@ -97,14 +101,19 @@ main.ve.bias.tbl <- ve_df %>%
   distinct() %>% arrange(severity, country_id, endpoint) %>%
   pivot_wider(names_from = "endpoint", values_from = "val")
 
-ss.tbl <- ss.df %>%
-  group_by(severity, scenario, endpoint, measure) %>%
-  mutate(range = paste0(sprintf("%.1f", 100*min(mean)), " - ",
-                        sprintf("%.1f", 100*max(mean)))) %>%
-  select(severity, scenario, endpoint, measure, range) %>%
-  distinct() %>% arrange(severity, endpoint, measure) %>%
-  pivot_wider(names_from = c("endpoint","measure"), values_from = "range",
-              names_sep = "|||")
+# Tables 4A & 4B: Sensitivity and Specificity ranges separately (all scenarios)
+make_ss_range_tbl <- function(m) {
+  ss.df %>%
+    group_by(severity, scenario, endpoint) %>%
+    filter(measure == m) %>%
+    mutate(range = paste0(sprintf("%.1f", 100*min(mean)), " - ",
+                          sprintf("%.1f", 100*max(mean)))) %>%
+    select(severity, scenario, endpoint, range) %>%
+    distinct() %>% arrange(severity, endpoint) %>%
+    pivot_wider(names_from = "endpoint", values_from = "range")
+}
+ss.sens.tbl <- make_ss_range_tbl("Sensitivity")
+ss.spec.tbl <- make_ss_range_tbl("Specificity")
 
 ve.bias.tbl <- ve_df %>%
   filter(measure == "VE Bias") %>%
@@ -233,17 +242,34 @@ make_ep_kable <- function(df, id_cols, caption, fontsize = 9,
 \setlength{\tabcolsep}{2pt}
 ```
 
-```{r tbl1}
+```{r tbl1a}
 #| echo: false
-make_ep_measure_kable(
-  df      = main.ss.tbl,
+make_ep_kable(
+  df      = main.ss.sens.tbl,
   id_cols = c("severity", "country_id"),
   caption = paste0(
-    "Supplementary Table 1. Sensitivity and specificity of each proposed endpoint ",
-    "to distinguish true Shigella diarrhea of any severity (all diarrhea), Shigella ",
-    "diarrhea that met the GEMS MSD criteria, and Shigella diarrhea with a severity ",
-    "score >=6. Values are mean (95\\% simulation interval) across countries for the ",
-    "main vaccine scenario."),
+    "Supplementary Table 1A. Sensitivity of each proposed endpoint to distinguish ",
+    "true Shigella diarrhea of any severity (all diarrhea), Shigella diarrhea that ",
+    "met the GEMS MSD criteria, and Shigella diarrhea with a severity score >=6. ",
+    "Values are mean (95\\% simulation interval) across countries for the main ",
+    "vaccine scenario."),
+  fontsize = 9
+)
+```
+
+\clearpage
+
+```{r tbl1b}
+#| echo: false
+make_ep_kable(
+  df      = main.ss.spec.tbl,
+  id_cols = c("severity", "country_id"),
+  caption = paste0(
+    "Supplementary Table 1B. Specificity of each proposed endpoint to distinguish ",
+    "true Shigella diarrhea of any severity (all diarrhea), Shigella diarrhea that ",
+    "met the GEMS MSD criteria, and Shigella diarrhea with a severity score >=6. ",
+    "Values are mean (95\\% simulation interval) across countries for the main ",
+    "vaccine scenario."),
   fontsize = 9
 )
 ```
@@ -285,15 +311,31 @@ make_ep_kable(
 
 \clearpage
 
-```{r tbl4}
+```{r tbl4a}
 #| echo: false
-make_ep_measure_kable(
-  df           = ss.tbl,
+make_ep_kable(
+  df           = ss.sens.tbl,
   id_cols      = c("severity", "scenario"),
   caption      = paste0(
-    "Supplementary Table 4. Range of mean sensitivity and specificity across ",
-    "countries, comparing the main vaccine scenario to varying each vaccine effect ",
-    "to higher and lower values than those in the main scenario."),
+    "Supplementary Table 4A. Range of mean sensitivity across countries, comparing ",
+    "the main vaccine scenario to varying each vaccine effect to higher and lower ",
+    "values than those in the main scenario."),
+  fontsize     = 9,
+  id_col_width = "2.2cm"
+)
+```
+
+\clearpage
+
+```{r tbl4b}
+#| echo: false
+make_ep_kable(
+  df           = ss.spec.tbl,
+  id_cols      = c("severity", "scenario"),
+  caption      = paste0(
+    "Supplementary Table 4B. Range of mean specificity across countries, comparing ",
+    "the main vaccine scenario to varying each vaccine effect to higher and lower ",
+    "values than those in the main scenario."),
   fontsize     = 9,
   id_col_width = "2.2cm"
 )
