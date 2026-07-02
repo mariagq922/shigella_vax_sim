@@ -310,8 +310,9 @@ make_scenario_kable <- function(df, caption, fontsize = 9) {
              linesep = "", escape = FALSE) %>%
     kable_styling(latex_options = c("scale_down", "HOLD_position"),
                   font_size = fontsize, full_width = FALSE) %>%
-    column_spec(1, width = "2cm") %>%
-    column_spec(2, width = "3cm") %>%
+    column_spec(1, width = "1.5cm") %>%
+    column_spec(2, width = "4cm") %>%
+    column_spec(3:ncol(disp_df), latex_column_spec = "c") %>%
     collapse_rows(columns = 1, latex_hline = "major", valign = "middle")
 
   for (r in hdr_rows)
@@ -327,7 +328,7 @@ make_scenario_kable <- function(df, caption, fontsize = 9) {
 
 ```{=latex}
 \newgeometry{left=0.75cm,right=0.75cm,top=1.5cm,bottom=1.5cm}
-\setlength{\tabcolsep}{2pt}
+\setlength{\tabcolsep}{4pt}
 ```
 
 ```{r tbl1a}
