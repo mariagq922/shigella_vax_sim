@@ -141,9 +141,11 @@ make_ss_range_tbl <- function(m) {
     select(severity, scenario, endpoint, range) %>%
     distinct() %>%
     add_scenario_labels() %>%
-    arrange(severity, scenario_group, scenario) %>%
+    arrange(severity, scenario_group, scenario, endpoint) %>%
     pivot_wider(names_from = "endpoint", values_from = "range") %>%
-    select(severity, scenario_group, scenario_short, everything())
+    select(severity, scenario_group, scenario_short, everything()) |> 
+  ungroup() |> 
+  select(-scenario)
 }
 ss.sens.tbl <- make_ss_range_tbl("Sensitivity")
 ss.spec.tbl <- make_ss_range_tbl("Specificity")
@@ -157,9 +159,11 @@ ve.bias.tbl <- ve_df %>%
   select(severity, scenario, endpoint, range) %>%
   distinct() %>%
   add_scenario_labels() %>%
-  arrange(severity, scenario_group, scenario) %>%
+  arrange(severity, scenario_group, scenario, endpoint) %>%
   pivot_wider(names_from = "endpoint", values_from = "range") %>%
-  select(severity, scenario_group, scenario_short, everything())
+  select(severity, scenario_group, scenario_short, everything()) |> 
+  ungroup() |> 
+  select(-scenario)
 
 # Table 6: sample size % differences — severity column, scenario group headers
 sample.tbl <- sample.df %>%
@@ -174,7 +178,9 @@ sample.tbl <- sample.df %>%
   add_scenario_labels() %>%
   arrange(severity, scenario_group, scenario) %>%
   pivot_wider(names_from = "endpoint", values_from = "range") %>%
-  select(severity, scenario_group, scenario_short, everything())
+  select(severity, scenario_group, scenario_short, everything()) |> 
+  ungroup() |> 
+  select(-scenario)
 
 # ── Formatting helpers ────────────────────────────────────────────────────────
 
@@ -252,18 +258,52 @@ make_ep_kable <- function(df, id_cols, caption, fontsize = 9,
   landscape(k)
 }
 
-# Specialist kable for Tables 4-6:
-#   - severity repeats as a left column (sorted first)
-#   - scenario group categories appear as pack_rows headers within each severity
-#   - individual scenario values listed below each group header
-#   - \midrule separates severity sections
+# Specialist kable for Tables 4-6.
+# Layout (matching old supplement):
+#   - TWO id columns: severity (collapsed to show once per block via
+#     collapse_rows) and vaccine scenario.
+#   - Scenario group categories (VE against infection, etc.) are inserted as
+#     explicit bold rows in the scenario column, with blank endpoint cells.
+#   - Individual scenario values (0%, 20%, …) appear as plain rows below.
+#   - collapse_rows() on column 1 produces the merged "All diarrhea" cell.
 make_scenario_kable <- function(df, caption, fontsize = 9) {
-  # df columns: severity | scenario_group (factor) | scenario_short | endpoints
-  ep_cols   <- setdiff(names(df), c("severity", "scenario_group", "scenario_short"))
-  ep_latex  <- sapply(ep_cols, format_ep, USE.NAMES = FALSE)
+  ep_cols  <- setdiff(names(df), c("severity", "scenario_group", "scenario_short"))
+  ep_latex <- sapply(ep_cols, format_ep, USE.NAMES = FALSE)
 
-  disp_df   <- esc(df[, c("severity", "scenario_short", ep_cols), drop = FALSE])
+  # Build display dataframe: insert a header row before each non-Main group
+  rows_out <- list()
+  is_hdr   <- logical(0)
+
+  for (sev in unique(df$severity)) {
+    sev_df  <- df[df$severity == sev, ]
+    grp_rle <- rle(as.character(sev_df$scenario_group))
+    ptr     <- 1L
+
+    for (g in seq_along(grp_rle$lengths)) {
+      n         <- grp_rle$lengths[g]
+      grp_label <- grp_rle$values[g]
+
+      if (grp_label != "Main") {
+        # Header row: severity + group label, blank endpoint cells
+        hdr <- data.frame(severity = sev, scenario_short = grp_label,
+                          stringsAsFactors = FALSE)
+        for (ep in ep_cols) hdr[[ep]] <- ""
+        rows_out <- c(rows_out, list(hdr))
+        is_hdr   <- c(is_hdr, TRUE)
+      }
+
+      data_part <- sev_df[ptr:(ptr + n - 1L),
+                          c("severity", "scenario_short", ep_cols),
+                          drop = FALSE]
+      rows_out <- c(rows_out, list(data_part))
+      is_hdr   <- c(is_hdr, rep(FALSE, n))
+      ptr      <- ptr + n
+    }
+  }
+
+  disp_df   <- esc(do.call(rbind, rows_out))
   col_names <- c("Severity", "Vaccine Scenario", ep_latex)
+  hdr_rows  <- which(is_hdr)
 
   k <- kable(disp_df, format = "latex", booktabs = TRUE,
              caption = caption, col.names = col_names,
@@ -271,28 +311,12 @@ make_scenario_kable <- function(df, caption, fontsize = 9) {
     kable_styling(latex_options = c("scale_down", "HOLD_position"),
                   font_size = fontsize, full_width = FALSE) %>%
     column_spec(1, width = "2cm") %>%
-    column_spec(2, width = "1cm")
+    column_spec(2, width = "3cm") %>%
+    collapse_rows(columns = 1, latex_hline = "major", valign = "middle")
 
-  severities <- unique(df$severity)
-  row_cursor <- 1L
+  for (r in hdr_rows)
+    k <- row_spec(k, r, bold = TRUE)
 
-  for (si in seq_along(severities)) {
-    sev_df  <- df[df$severity == severities[si], ]
-    grp_rle <- rle(as.character(sev_df$scenario_group))
-
-    for (g in seq_along(grp_rle$lengths)) {
-      grp_n     <- grp_rle$lengths[g]
-      grp_label <- grp_rle$values[g]
-      if (grp_label != "Main") {
-        k <- pack_rows(k, grp_label, row_cursor, row_cursor + grp_n - 1L,
-                       bold = TRUE, hline_before = FALSE, escape = TRUE)
-      }
-      row_cursor <- row_cursor + grp_n
-    }
-    # Midrule between severity sections
-    if (si < length(severities))
-      k <- row_spec(k, row_cursor - 1L, extra_latex_after = "\\midrule")
-  }
   landscape(k)
 }
 ```
