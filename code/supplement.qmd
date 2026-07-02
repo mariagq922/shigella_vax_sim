@@ -6,7 +6,7 @@ format:
     toc: false
     number-sections: false
     fontsize: 10pt
-    geometry: "landscape, left=0.75cm, right=0.75cm, top=1.5cm, bottom=1.5cm"
+    geometry: "landscape, left=0.75cm, right=0.75cm, top=0.75cm, bottom=1.5cm"
     include-in-header:
       text: |
         \usepackage{booktabs}
@@ -379,7 +379,7 @@ make_ep_kable(
 )
 ```
 
-\clearpage
+\newpage
 
 ```{r tbl2}
 #| echo: false
@@ -398,7 +398,7 @@ make_ep_kable(
 )
 ```
 
-\clearpage
+\newpage
 
 ```{r tbl3}
 #| echo: false
@@ -416,7 +416,7 @@ make_ep_kable(
 )
 ```
 
-\clearpage
+\newpage
 
 ```{r tbl4a}
 #| echo: false
@@ -431,7 +431,7 @@ make_scenario_kable(
 )
 ```
 
-\clearpage
+\newpage
 
 ```{r tbl4b}
 #| echo: false
@@ -446,7 +446,7 @@ make_scenario_kable(
 )
 ```
 
-\clearpage
+\newpage
 
 ```{r tbl5}
 #| echo: false
@@ -461,7 +461,7 @@ make_scenario_kable(
 )
 ```
 
-\clearpage
+\newpage
 
 ```{r tbl6}
 #| echo: false
