@@ -21,6 +21,8 @@ format:
         \setlength{\cfttabindent}{0pt}
         \setlength{\cfttabnumwidth}{0pt}
         \renewcommand{\listtablename}{Table of Contents}
+        \AtBeginDocument{\addtocontents{lot}{\protect\renewcommand{\protect\numberline}[1]{}}}
+        \setlength{\cftbeforetabskip}{8pt}
         \newcommand{\tbr}{\\}
         \newcommand{\pct}{\%}
 ---
