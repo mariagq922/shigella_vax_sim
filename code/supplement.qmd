@@ -16,6 +16,7 @@ format:
         \usepackage{float}
         \usepackage{caption}
         \usepackage{tocloft}
+        \usepackage{threeparttable}
         \captionsetup[table]{labelformat=empty, skip=6pt}
         \setlength{\cfttabindent}{0pt}
         \setlength{\cfttabnumwidth}{0pt}
@@ -230,8 +231,8 @@ esc <- function(df) {
 
 # Standard landscape kable — pack_rows on id_cols[1], displays id_cols[-1].
 # id_col_widths: named list e.g. list("1"="2cm","2"="1cm") for column widths.
-make_ep_kable <- function(df, id_cols, caption, fontsize = 9,
-                           id_col_widths = NULL) {
+make_ep_kable <- function(df, id_cols, caption, footnote, fontsize = 9,
+                           id_col_widths = NULL, footnote_escape = TRUE) {
   ep_cols    <- setdiff(names(df), id_cols)
   ep_latex   <- sapply(ep_cols, format_ep, USE.NAMES = FALSE)
   grp_rle    <- rle(as.character(df[[id_cols[1]]]))
@@ -242,7 +243,7 @@ make_ep_kable <- function(df, id_cols, caption, fontsize = 9,
              caption = caption, col.names = c(id_disp, ep_latex),
              linesep = "", escape = FALSE) %>%
     kable_styling(latex_options = c("scale_down", "HOLD_position"),
-                  font_size = fontsize, full_width = FALSE)
+              font_size = fontsize, full_width = FALSE)
 
   if (!is.null(id_col_widths))
     for (nm in names(id_col_widths))
@@ -255,6 +256,14 @@ make_ep_kable <- function(df, id_cols, caption, fontsize = 9,
                    bold = TRUE, hline_before = TRUE, escape = TRUE)
     row_start <- row_start + grp_rle$lengths[i]
   }
+
+  k <- footnote(k,
+                general = footnote,
+                general_title = "",
+                footnote_as_chunk = TRUE,
+                threeparttable = TRUE,
+                escape = footnote_escape)
+
   landscape(k)
 }
 
@@ -266,7 +275,8 @@ make_ep_kable <- function(df, id_cols, caption, fontsize = 9,
 #     explicit bold rows in the scenario column, with blank endpoint cells.
 #   - Individual scenario values (0%, 20%, …) appear as plain rows below.
 #   - collapse_rows() on column 1 produces the merged "All diarrhea" cell.
-make_scenario_kable <- function(df, caption, fontsize = 9) {
+make_scenario_kable <- function(df, caption, footnote, fontsize = 9,
+                                footnote_escape = TRUE) {
   ep_cols  <- setdiff(names(df), c("severity", "scenario_group", "scenario_short"))
   ep_latex <- sapply(ep_cols, format_ep, USE.NAMES = FALSE)
 
@@ -309,7 +319,7 @@ make_scenario_kable <- function(df, caption, fontsize = 9) {
              caption = caption, col.names = col_names,
              linesep = "", escape = FALSE) %>%
     kable_styling(latex_options = c("scale_down", "HOLD_position"),
-                  font_size = fontsize, full_width = FALSE) %>%
+              font_size = fontsize, full_width = FALSE) %>%
     column_spec(1, width = "1.5cm") %>%
     column_spec(2, width = "4cm") %>%
     column_spec(3:ncol(disp_df), latex_column_spec = "c") %>%
@@ -317,6 +327,13 @@ make_scenario_kable <- function(df, caption, fontsize = 9) {
 
   for (r in hdr_rows)
     k <- row_spec(k, r, bold = TRUE)
+
+  k <- footnote(k,
+                general = footnote,
+                general_title = "",
+                footnote_as_chunk = TRUE,
+                threeparttable = TRUE,
+                escape = footnote_escape)
 
   landscape(k)
 }
@@ -339,8 +356,8 @@ make_ep_kable(
   caption = paste0(
     "Supplementary Table 1A. Sensitivity of each proposed endpoint to distinguish ",
     "true Shigella diarrhea of any severity (all diarrhea), Shigella diarrhea that ",
-    "met the GEMS MSD criteria, and Shigella diarrhea with a severity score >=6. ",
-    "Values are mean (95\\% simulation interval) across countries for the main ",
+    "met the GEMS MSD criteria, and Shigella diarrhea with a severity score >=6."),
+  footnote = paste0("Values are mean (95% simulation interval) across countries for the main ",
     "vaccine scenario."),
   fontsize = 9
 )
@@ -356,8 +373,8 @@ make_ep_kable(
   caption = paste0(
     "Supplementary Table 1B. Specificity of each proposed endpoint to distinguish ",
     "true Shigella diarrhea of any severity (all diarrhea), Shigella diarrhea that ",
-    "met the GEMS MSD criteria, and Shigella diarrhea with a severity score >=6. ",
-    "Values are mean (95\\% simulation interval) across countries for the main ",
+    "met the GEMS MSD criteria, and Shigella diarrhea with a severity score >=6."),
+  footnote = paste0("Values are mean (95% simulation interval) across countries for the main ",
     "vaccine scenario."),
   fontsize = 9
 )
@@ -374,9 +391,10 @@ make_ep_kable(
     "Supplementary Table 2. True and observed vaccine efficacy (VE) when estimated ",
     "using each endpoint, for Shigella diarrhea of any severity (all diarrhea), ",
     "Shigella diarrhea that met the GEMS MSD criteria, and Shigella diarrhea with a ",
-    "severity score >=6. True VE (shown for Endpoint 1 only, as it is consistent ",
+    "severity score >=6."),
+  footnote = paste0("True VE (shown for Endpoint 1 only, as it is consistent ",
     "across endpoints) is the mean across simulation iterations. Observed VE is ",
-    "mean (95\\% simulation interval). Main vaccine scenario."),
+    "mean (95% simulation interval). Main vaccine scenario."),
   fontsize = 9
 )
 ```
@@ -392,8 +410,9 @@ make_ep_kable(
     "Supplementary Table 3. Bias in observed VE for Shigella diarrhea of any ",
     "severity (all diarrhea), Shigella diarrhea that met the GEMS MSD criteria, ",
     "and Shigella diarrhea with a severity score >=6 when using different trial ",
-    "endpoints. Bias is measured as the absolute difference between observed and ",
-    "true VE. Values are mean (95\\% simulation interval). Main vaccine scenario."),
+    "endpoints."),
+  footnote = paste0("Bias is measured as the absolute difference between observed and ",
+    "true VE. Values are mean (95% simulation interval). Main vaccine scenario."),
   fontsize = 9
 )
 ```
@@ -408,6 +427,7 @@ make_scenario_kable(
     "Supplementary Table 4A. Range of mean sensitivity across countries, comparing ",
     "the main vaccine scenario to varying each vaccine effect to higher and lower ",
     "values than those in the main scenario."),
+  footnote = "",
   fontsize = 9
 )
 ```
@@ -422,6 +442,7 @@ make_scenario_kable(
     "Supplementary Table 4B. Range of mean specificity across countries, comparing ",
     "the main vaccine scenario to varying each vaccine effect to higher and lower ",
     "values than those in the main scenario."),
+  footnote = "",
   fontsize = 9
 )
 ```
@@ -435,8 +456,8 @@ make_scenario_kable(
   caption = paste0(
     "Supplementary Table 5. Range of mean bias in observed VE across countries, ",
     "comparing the main vaccine scenario to varying each vaccine effect to higher ",
-    "and lower values than those in the main scenario. Bias is measured as the ",
-    "absolute difference between observed and true VE."),
+    "and lower values than those in the main scenario."),
+  footnote = "Bias is measured as the absolute difference between observed and true VE.",
   fontsize = 9
 )
 ```
@@ -451,10 +472,9 @@ make_scenario_kable(
     "Supplementary Table 6. Range of percent difference in required trial size ",
     "across countries relative to the smallest trial size within each vaccine ",
     "scenario, to detect an average difference in observed Shigella diarrhea risk ",
-    "between vaccine and placebo groups with 80\\% power. Percent difference is ",
-    "calculated as $(n - n_{min}) / ((n + n_{min}) / 2)$, where $n_{min}$ is the ",
-    "smallest sample size among countries within each scenario. Trial sizes assume ",
-    "every Shigella diarrhea episode defined by each endpoint is detected."),
-  fontsize = 9
+    "between vaccine and placebo groups with 80\\% power."),
+  footnote = paste0("Percent difference is calculated as $(n - n_{min}) / ((n + n_{min}) / 2)$, where $n_{min}$ is the smallest sample size across countries and endpoints within each scenario. Trial sizes assume every Shigella diarrhea episode defined by each endpoint is detected."),
+  fontsize = 9,
+  footnote_escape = FALSE
 )
 ```
