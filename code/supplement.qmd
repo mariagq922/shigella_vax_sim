@@ -6,17 +6,17 @@ format:
     toc: false
     number-sections: false
     fontsize: 10pt
-    geometry: "left=2.5cm,right=2.5cm,top=2.5cm,bottom=2.5cm"
+    geometry: "landscape, left=0.75cm, right=0.75cm, top=1.5cm, bottom=1.5cm"
     include-in-header:
       text: |
         \usepackage{booktabs}
-        \usepackage{pdflscape}
         \usepackage{array}
         \usepackage{makecell}
         \usepackage{float}
         \usepackage{caption}
         \usepackage{tocloft}
         \usepackage{threeparttable}
+        \usepackage{tikz}
         \captionsetup[table]{labelformat=empty, skip=6pt}
         \setlength{\cfttabindent}{0pt}
         \setlength{\cfttabnumwidth}{0pt}
@@ -264,7 +264,7 @@ make_ep_kable <- function(df, id_cols, caption, footnote, fontsize = 9,
                 threeparttable = TRUE,
                 escape = footnote_escape)
 
-  landscape(k)
+  k
 }
 
 # Specialist kable for Tables 4-6.
@@ -335,7 +335,7 @@ make_scenario_kable <- function(df, caption, footnote, fontsize = 9,
                 threeparttable = TRUE,
                 escape = footnote_escape)
 
-  landscape(k)
+  k
 }
 ```
 
@@ -344,7 +344,6 @@ make_scenario_kable <- function(df, caption, footnote, fontsize = 9,
 \clearpage
 
 ```{=latex}
-\newgeometry{left=0.75cm,right=0.75cm,top=1.5cm,bottom=1.5cm}
 \setlength{\tabcolsep}{4pt}
 ```
 
