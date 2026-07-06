@@ -148,3 +148,53 @@ guide = "none")+
         strip.text = element_text(color = "black"))
 
 ggsave(here::here("figures","manuscript","Figure4.jpg"),height = 6, width = 7)
+
+################################################################################
+########### Calculations for manuscript text ##################################
+################################################################################
+# Difference in mean sensitivity/specificity between each MSD-type outcome and
+# the corresponding "all diarrhea" outcome, by country and endpoint (Main
+# scenario, matching Figure 2).
+calc_diff <- ss.df |>
+  filter(scenario == "Main") |>
+  select(country_id, endpoint, severity, measure, mean) |>
+  pivot_wider(names_from = severity, values_from = mean) |>
+  mutate(
+    `GEMS MSD minus All diarrhea`          = `GEMS MSD`           - `All diarrhea`,
+    `Severity score >=6 minus All diarrhea` = `Severity score >=6` - `All diarrhea`
+  )
+
+sens_rows <- calc_diff |> filter(str_detect(measure, regex("sens", ignore_case = TRUE)))
+spec_rows <- calc_diff |> filter(str_detect(measure, regex("spec", ignore_case = TRUE)))
+
+message("\nTable 1: Sensitivity, GEMS MSD minus All diarrhea (rows = country, cols = endpoint)")
+print(sens_rows |>
+  select(country_id, endpoint, `GEMS MSD minus All diarrhea`) |>
+  arrange(endpoint) |> 
+  mutate(endpoint = substr(endpoint,1,10),
+         `GEMS MSD minus All diarrhea` = 100 * `GEMS MSD minus All diarrhea`) |> 
+  pivot_wider(names_from = endpoint, values_from = `GEMS MSD minus All diarrhea`))
+
+message("\nTable 2: Sensitivity, Severity score >=6 minus All diarrhea (rows = country, cols = endpoint)")
+print(sens_rows |>
+  select(country_id, endpoint, `Severity score >=6 minus All diarrhea`) |>
+  arrange(endpoint) |> 
+  mutate(endpoint = substr(endpoint,1,10),
+         `Severity score >=6 minus All diarrhea` = 100 * `Severity score >=6 minus All diarrhea`) |> 
+  pivot_wider(names_from = endpoint, values_from = `Severity score >=6 minus All diarrhea`))
+
+message("\nTable 3: Specificity, GEMS MSD minus All diarrhea (rows = country, cols = endpoint)")
+print(spec_rows |>
+  select(country_id, endpoint, `GEMS MSD minus All diarrhea`) |>
+  arrange(endpoint) |> 
+  mutate(endpoint = substr(endpoint,1,10),
+         `GEMS MSD minus All diarrhea` = 100 * `GEMS MSD minus All diarrhea`) |> 
+  pivot_wider(names_from = endpoint, values_from = `GEMS MSD minus All diarrhea`))
+
+message("\nTable 4: Specificity, Severity score >=6 minus All diarrhea (rows = country, cols = endpoint)")
+print(spec_rows |>
+  select(country_id, endpoint, `Severity score >=6 minus All diarrhea`) |>
+  arrange(endpoint) |> 
+  mutate(endpoint = substr(endpoint,1,10),
+         `Severity score >=6 minus All diarrhea` = 100 * `Severity score >=6 minus All diarrhea`) |> 
+  pivot_wider(names_from = endpoint, values_from = `Severity score >=6 minus All diarrhea`))

@@ -39,7 +39,7 @@ if (run_smoke_test) {
                          ve_severity  = 0.60, ve_ct       = 0.10)
 
   test_raw <- simulate_trial(
-    n_children = 2000, n_months, countries,
+    n_children = 20000, n_months, countries,
     test_params[["diarrhea_ir"]], test_params[["shigella_sub"]], other_sub,
     test_params[["sev_params"]], test_params[["other_sev_params"]],
     test_params[["shigella_quantity"]], other_quantity
@@ -119,6 +119,33 @@ if (run_smoke_test) {
       min_ct_other        = min(other_ct, na.rm = TRUE),
       max_ct_other        = max(other_ct, na.rm = TRUE)
     ))
+
+  message("\n--- Sens/spec confusion matrix: all Shigella diarrhea vs. Shigella MSD (score>=6), Bangladesh, endpoint 1 ---")
+  # Reuses the exact TP/FN/TN/FP logic from within_sim_summarise()/sens_spec_fun()
+  # (endpt1 = any Shigella detected among diarrhea; sev1.endpt1 = same, restricted
+  # to score>=6 "MSD" diarrhea) so these numbers match what the full pipeline
+  # would produce for a single simulation.
+  smoke_ss <- within_sim_summarise(test_raw, sim_id = 1)$ss %>%
+    filter(country_id == "BG", endpoint %in% c("endpt1", "sev1.endpt1")) %>%
+    mutate(group = ifelse(endpoint == "endpt1", "All Shigella diarrhea", "Shigella MSD (score>=6)"))
+
+  print(smoke_ss %>% select(group, TP, FN, TN, FP, sensitivity, specificity))
+
+  all_row <- smoke_ss %>% filter(group == "All Shigella diarrhea")
+  msd_row <- smoke_ss %>% filter(group == "Shigella MSD (score>=6)")
+
+  message(sprintf(
+    paste0(
+      "\nSentence check: using endpoint 1 (no false negatives) in a single simulation for Bangladesh, ",
+      "there were %s true positives, %s true negatives, and %s false positives for all Shigella diarrhea ",
+      "(specificity = %.1f%%), compared to %s true positives, %s true negatives and %s false positives for ",
+      "Shigella MSD with severity score >=6 (specificity = %.1f%%)."
+    ),
+    format(all_row$TP, big.mark = ","), format(all_row$TN, big.mark = ","), format(all_row$FP, big.mark = ","),
+    all_row$specificity * 100,
+    format(msd_row$TP, big.mark = ","), format(msd_row$TN, big.mark = ","), format(msd_row$FP, big.mark = ","),
+    msd_row$specificity * 100
+  ))
 
   message("\nSmoke test complete — inspect test_raw / printed summaries above before proceeding.\n")
 
