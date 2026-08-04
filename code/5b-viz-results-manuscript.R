@@ -49,20 +49,40 @@ for (d in datasets) {
 ################################################################################
 ########### Figures for manuscript #############################################
 ################################################################################
-# Figure: Sensitivity and specificity ----
-ggplot(ss.df |>
-         filter(scenario == "Main"),
-       aes(x = country_id, y = mean, color = country_id, shape = severity)) +
+# Figure: Sensitivity, specificity, and VE bias for all sites ----
+fig2.ss <- ss.df |>
+  filter(scenario == "Main" & country_id == "All Sites")
+
+fig2.ve.bias <- ve_main |> 
+  filter(scenario == "Main" & 
+    country_id == "All Sites" & 
+    measure == "VE Bias (site-specific)") |>
+  mutate(measure = "Bias in observed VE")
+
+fig2.df <- fig2.ss |> 
+  add_row(fig2.ve.bias) |> 
+  mutate(measure = factor(measure, levels = c("Sensitivity",
+"Specificity","Bias in observed VE")))
+
+ggplot(fig2.df,
+       aes(x = endpoint, y = mean, color = severity)) +
   geom_point(position = position_dodge(width = 0.5), size = 1.5) +  
   geom_errorbar(aes(ymin = lower, ymax = upper), 
                 position = position_dodge(width = 0.5), width = 0.2) + 
-  facet_grid(measure ~ endpoint, scales = "free", switch = "y") +  
-  labs(x = "Country", y = NULL, 
-       shape = "Severity", color = "Country") +
+  geom_hline(data = filter(fig2.df, measure == "Bias in observed VE"),
+             aes(yintercept = 0), linetype = "dashed", color = "grey40", 
+             inherit.aes = FALSE) +
+  geom_blank(data = data.frame(measure = factor("Sensitivity", 
+                                               levels = levels(fig2.df$measure)),
+                              mean = c(0, 1)),
+           aes(y = mean), inherit.aes = FALSE) +
+  facet_grid(measure ~ ., scales = "free", switch = "y") +  
+  labs(x = "", y = NULL, 
+       color = "Severity") +
   scale_y_continuous(labels = percent_format(scale = 100)) + 
   scale_color_brewer(palette = "Dark2") +  
   theme_linedraw() + 
-  theme(legend.position = "bottom",
+  theme(legend.position = "right",
         axis.text.x = element_text(angle = 45, hjust = 1),
         strip.placement = "outside",
         strip.background = element_rect(fill = "white", color = "white"),
