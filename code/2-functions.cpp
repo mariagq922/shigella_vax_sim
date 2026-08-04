@@ -45,7 +45,8 @@ struct SubclinParams {
 };
 
 struct OtherSubParams {
-  double pred_prob;
+  double pred_prob_0;      // other_diarrhea == 0
+  double pred_prob_1;      // other_diarrhea == 1
 };
 
 // Pathogen quantity lookup key: country x agegrp x severity. Shared by both
@@ -141,10 +142,17 @@ build_other_sub_map(DataFrame data) {
   std::unordered_map<CAKey, OtherSubParams, CAKeyHash> m;
   CharacterVector country_ids = data["country_id"];
   CharacterVector agegrps     = data["agegrp"];
+  IntegerVector other_diar    = data["other.diar"];
   NumericVector pred_prob     = data["predicted_prob"];
+  // initialise all entries so both other_diarrhea values land in the same struct
   for (int i = 0; i < country_ids.size(); i++) {
     CAKey k{as<std::string>(country_ids[i]), as<std::string>(agegrps[i])};
-    m[k] = {pred_prob[i]};
+    auto& entry = m[k];
+    if (other_diar[i] == 0) {
+      entry.pred_prob_0 = pred_prob[i];
+    } else {
+      entry.pred_prob_1 = pred_prob[i];
+    }
   }
   return m;
 }
@@ -476,15 +484,20 @@ DataFrame simulate_trial(int n_children, int n_months, CharacterVector countries
         }
 
         // --- Other pathogen detection and quantity ---
-        // Same severity structure and Gamma draw as Shigella above:
-        // "Subclinical" when detected outside of an other-diarrhea episode,
-        // otherwise the drawn other-diarrhea severity (Mild/Severe).
-        // Clamped at a strict lower bound (>0, since simulating an actual
-        // infection implies quantity > 0) AND at MAX_QUANTITY (Ct >= 0),
-        // since the Gamma model itself has no natural upper bound.
+        // Detection probability now depends on other_diarrhea, mirroring
+        // the Shigella subclinical model's use of prev.diarrhea (see
+        // 0-estimate-params.R). Same severity structure and Gamma draw as
+        // Shigella above: "Subclinical" when detected outside of an
+        // other-diarrhea episode, otherwise the drawn other-diarrhea
+        // severity (Mild/Severe). Clamped at a strict lower bound (>0,
+        // since simulating an actual infection implies quantity > 0) AND
+        // at MAX_QUANTITY (Ct >= 0), since the Gamma model itself has no
+        // natural upper bound.
         const auto& os = other_sub_map.at({country, ag});
-        other_inf[index] = NumericVector::is_na(os.pred_prob) ? NA_INTEGER :
-                           static_cast<int>(R::rbinom(1, os.pred_prob));
+        double other_det_prob = (other_diarrhea[index] == 1) ?
+          os.pred_prob_1 : os.pred_prob_0;
+        other_inf[index] = NumericVector::is_na(other_det_prob) ? NA_INTEGER :
+                           static_cast<int>(R::rbinom(1, other_det_prob));
         other_quantity_out[index] = NA_REAL;
         if (!IntegerVector::is_na(other_inf[index]) && other_inf[index] == 1 &&
             !IntegerVector::is_na(other_diarrhea[index])) {

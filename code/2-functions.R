@@ -153,8 +153,9 @@ shigella_det <- function(data, vax_status, age_group, country, prev.diarrhea) {
 }
 
 # detecting other subclinical infections
-other_det <- function(data, age_group, country) {
-  row <- data[data$country_id == country & data$agegrp == age_group, ]
+other_det <- function(data, age_group, country, other.diar) {
+  row <- data[data$country_id == country & data$agegrp == age_group &
+                data$other.diar == other.diar, ]
   rbinom(1, 1, row$predicted_prob)
 }
 
@@ -279,14 +280,16 @@ simulate_trial <- function(n_children, n_months, countries,
     select(-shig_pcr_positive, -shig_diar_flag) %>%
     ungroup()
 
-  # other pathogen detection and quantity: same severity structure as
-  # Shigella above — "Subclinical" when detected outside of an other-
-  # diarrhea episode, otherwise the drawn other-diarrhea severity
-  # (Mild/Severe).
+  # other pathogen detection and quantity: detection probability now
+  # depends on other_diarrhea (see 0-estimate-params.R), mirroring how
+  # Shigella subclinical detection depends on prev.diarrhea. Quantity uses
+  # the same severity structure as Shigella above — "Subclinical" when
+  # detected outside of an other-diarrhea episode, otherwise the drawn
+  # other-diarrhea severity (Mild/Severe).
   trial <- trial %>%
     rowwise() %>%
     mutate(
-      other_inf = other_det(other_sub, agegrp, country_id),
+      other_inf = other_det(other_sub, agegrp, country_id, other_diarrhea),
       other_quantity = case_when(
         is.na(other_inf) || other_inf != 1 ~ NA_real_,
         other_diarrhea == 1 ~ assign_other_quantity(other_quantity, agegrp, country_id,

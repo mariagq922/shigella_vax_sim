@@ -33,7 +33,9 @@ shig.sub.tbl <- shigella_sub %>%
 
 # other subclinical ----
 other.sub.tbl <- other_sub %>%
-  mutate(parm = "Probability of detection of non-Shigella pathogen per month",
+  mutate(parm = ifelse(other.diar == 1,
+                       "Probability of detection of non-Shigella pathogen per month, other diarrhea this month",
+                       "Probability of detection of non-Shigella pathogen per month, no other diarrhea this month"),
          val  = sprintf("%.3f", predicted_prob)) %>%
   select(country_id, agegrp, parm, val)
 

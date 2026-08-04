@@ -130,7 +130,7 @@ saveRDS(est.df2 %>%
 
 # Probability of other pathogen detections ----
 other.det <- tac %>% 
-  select(country_id,pid,sid,agedays,adenovirus_40_41,
+  select(country_id,pid,sid,stooltype,agedays,adenovirus_40_41,
          astrovirus,campylobacter_jejuni_coli,cryptosporidium,
          ST_ETEC,norovirus_gii,rotavirus,sapovirus,tEPEC) %>% 
   pivot_longer(cols = adenovirus_40_41:tEPEC,
@@ -139,24 +139,26 @@ other.det <- tac %>%
   na.omit(.) %>% 
   group_by(sid) %>% 
   mutate(det = ifelse(any(ct <35),1,0)) %>% 
-  select(country_id,pid,sid,agedays,det) %>% 
+  mutate(other.diar = ifelse(stooltype == "D1", 1, 0)) |> 
+  select(country_id,pid,sid,agedays,other.diar,det) %>% 
   distinct() %>% 
   mutate(agemonths = floor(agedays/30.5),
          agegrp = case_when(agemonths<6 ~ "0-5 months",
                             agemonths>=6 & agemonths<12 ~ "6-11 months",
                             agemonths>=12 & agemonths<18 ~ "12-17 months",
                             agemonths>=18 ~ "18-24 months")) %>% 
-  group_by(country_id,pid,agegrp,agemonths) %>% 
+  group_by(country_id,pid,other.diar,agegrp,agemonths) %>% 
   summarise(det = max(det))
 
-m4 <- glm(det ~ country_id * agegrp,
+m4 <- glm(det ~ country_id + agegrp + other.diar,
           data = other.det, family = binomial)
 summary(m4)
 
 # Predicted monthly probability for other detections ----
 est.df3 <- expand.grid(
   country_id = unique(other.det$country_id),
-  agegrp = unique(other.det$agegrp)
+  agegrp = unique(other.det$agegrp),
+  other.diar = unique(other.det$other.diar)
 )
 
 est.df3$predicted_log_odds <- predict(m4, est.df3, type = "link")
@@ -165,7 +167,7 @@ est.df3$predicted_prob <- exp(est.df3$predicted_log_odds) / (1 + exp(est.df3$pre
 saveRDS(est.df3 %>% 
           filter(country_id %in% countries,
                  agegrp %in% agegroups) %>% 
-          select(country_id,agegrp,predicted_prob),
+          select(country_id,agegrp,other.diar,predicted_prob),
         here::here("sim param data","other_subclinical_prob.RDS"))
 
 # Shigella severity and culture probability ----
