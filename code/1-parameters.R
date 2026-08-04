@@ -34,9 +34,10 @@ other_quantity <- readRDS(here::here("sim param data","other_quantity.RDS"))
 # Vaccine efficacy assumptions ----
 ve_infection <- 0.10  # 10% VE against infection
 ve_disease   <- 0.40  # 40% VE against disease
-ve_severity  <- 0.60  # target VE against "score >= 6" (severe) diarrhea,
-                       # achieved via a severity-dependent score shrinkage
-                       # calibrated below
+ve_severity  <- 0.60  # target AVERAGE marginal VE against MSD, across both
+                       # definitions ("score >= 6" and GEMS MSD) — achieved
+                       # via a severity-dependent score shrinkage calibrated
+                       # below (see calibrate_ve_max())
 ve_ct        <- 0.10  # reduction in pathogen quantity among breakthrough cases
 
 # ---------------------------------------------------------------
@@ -52,20 +53,42 @@ ve_ct        <- 0.10  # reduction in pathogen quantity among breakthrough cases
 #   ve_at_score(s) = ve_max * (s - 1) / 11
 #   vax_score      = round(clamp(s * (1 - ve_at_score(s)), 1, 12))
 #
-# ve_max is NOT the same as the target VE against score >= 6 (ve_severity)
-# because the shrinkage acts proportionally on the score, not as a flat
-# probability shift. We calibrate ve_max numerically so that the resulting
-# VE against "score >= 6" diarrhea, averaged across country/agegrp cells
-# weighted by Shigella diarrhea incidence, equals the target ve_severity.
+# ve_max is NOT the same as the target average marginal VE against MSD
+# (ve_severity) because (a) the shrinkage acts proportionally on the score,
+# not as a flat probability shift, and (b) MSD truth (score-based or
+# GEMS-based) requires BOTH a Shigella diarrhea episode AND severity, so
+# the case-severity effect this shrinkage produces compounds multiplicatively
+# with the separate ve_disease effect on overall Shigella diarrhea incidence
+# — see calibrate_ve_max() for the exact marginal_ve = 1-(1-ve_disease)*
+# (1-conditional_ve) relationship. We calibrate ve_max numerically so that
+# the AVERAGE of the two resulting marginal VEs (score >= 6 and GEMS MSD),
+# each incidence-weighted across country/agegrp cells, equals ve_severity.
 #
-# Calibrating against score >= 6 directly (rather than GEMS MSD) avoids a
-# ceiling problem: GEMS MSD is a GLM with its own intercept/country/age
-# effects that score shrinkage can't touch, so high VE targets could be
-# mathematically unreachable. "score >= 6" is fully determined by the
-# (post-shrinkage) score, so VE can in principle reach close to 100%.
+# The underlying shrinkage mechanism still only acts on the score directly
+# (not on the GEMS MSD probability) — GEMS MSD's conditional VE is whatever
+# falls out of feeding the shrunk score into the gemsdef GLM, capped by that
+# GLM's own intercept/country/age effects, which score shrinkage can't
+# touch. So while ve_max is searched over the score mechanism, the
+# calibration objective now folds in the GEMS side's achieved marginal VE
+# too — averaging the two rather than targeting "score >= 6" alone as before.
 #
-# Known limitation — score >= 6 VE bias (all sites; worst for Pakistan)
+# Known limitation — score >= 6 conditional VE bias (worst for Pakistan)
 # -----------------------------------------------------------------------
+# NOTE: the numbers below (ve_max ~= 0.39, the score-crossing table, and
+# the per-site frac_rescuable/VE table) were derived under the OLD
+# case-conditional-only calibration (target_ve_severity applied directly
+# to the score >= 6 conditional VE). Under the current marginal-averaged
+# calibration, the conditional VE this mechanism needs to hit is lower —
+# solving 1-(1-ve_disease)*(1-cond) = ve_severity with ve_disease = 0.40,
+# ve_severity = 0.60 gives cond ~= 0.33, not 0.60 — so the calibrated
+# ve_max is expected to come out smaller than 0.39, and the exact
+# crossing pattern/numbers below will shift accordingly. Treat this
+# section as illustrative of the MECHANISM (integer rounding means only
+# scores near the threshold get rescued, and how far each site's score
+# distribution sits above 6 drives how much conditional VE is achievable)
+# rather than as current numbers — re-derive after running the calibration
+# once to get updated figures.
+#
 # With ve_max calibrated to ~0.39, integer rounding means only one score
 # value crosses the threshold: score 6 → vax_score 5. Scores 7–12 all
 # shrink but remain >= 6:
@@ -102,16 +125,19 @@ ve_ct        <- 0.10  # reduction in pathogen quantity among breakthrough cases
 # highest rescue rates (~67–70%) because its low mean scores (~3.4–3.7)
 # concentrate above-threshold cases right at score = 6.
 #
-# The VE bias seen in output reflects this: f.aggregate_ve() uses the grand
-# mean ve_sim_true across all four countries as the benchmark for severity
-# endpoints (to avoid circularity with country-specific true VEs that differ
-# by design). Sites with low frac_rescuable (PK, IN 12-17mo) show negative
-# VE bias for the score >= 6 family; sites with high frac_rescuable (BG)
-# show positive VE bias. This is a structural modeling constraint, NOT trial
-# inefficiency or diagnostic misclassification. Switching to equal site
-# weights in the calibration does not resolve it: there is no single ve_max
-# that brings all sites near 60%, because raising ve_max enough for Pakistan
-# (~0.55–0.60) would push Bangladesh, Peru, and India to ~100% VE.
+# The VE bias seen in output reflects this: f.aggregate_ve()'s unsuffixed
+# "True VE"/"VE Bias" measures use the average marginal VE across the four
+# real sites (excluding the pooled "All Sites" row) as the benchmark for
+# severity endpoints (to avoid circularity with country-specific true VEs
+# that differ by design) — see sim-analysis-functions.R. Sites with low
+# frac_rescuable (PK, IN 12-17mo) will tend to show negative VE bias for
+# the score >= 6 family against that benchmark; sites with high
+# frac_rescuable (BG) will tend to show positive VE bias. This is a
+# structural modeling constraint, NOT trial inefficiency or diagnostic
+# misclassification. Switching to equal site weights in the calibration
+# does not resolve it: there is no single ve_max that brings all sites'
+# conditional VE near the same value, because raising ve_max enough for
+# Pakistan would push Bangladesh, Peru, and India much higher still.
 #
 # The GEMS MSD endpoint is less affected at all sites because GEMS MSD is a
 # continuous logit: any score reduction (even one that keeps score >= 6)
@@ -127,11 +153,13 @@ shrink_score <- function(score, ve_max) {
 }
 
 # Simulate the score -> shrink chain (vectorized, no full trial needed) to
-# estimate VE against "score >= 6" diarrhea for a candidate ve_max, for one
-# country/agegrp cell. This targets the score threshold directly, rather
-# than going through the gemsdef GLM — score >= 6 is fully determined by
-# the (post-shrinkage) score itself, so there's no GLM-intercept floor
-# limiting how high the achievable VE can go (unlike the GEMS MSD target).
+# estimate the CONDITIONAL (case-severity) VE against "score >= 6" diarrhea
+# for a candidate ve_max, for one country/agegrp cell — i.e. P(score >= 6)
+# among children who already have Shigella diarrhea, vax vs. unvax. This
+# targets the score threshold directly, rather than going through the
+# gemsdef GLM — score >= 6 is fully determined by the (post-shrinkage)
+# score itself, so there's no GLM-intercept floor limiting how high the
+# achievable conditional VE can go (unlike the GEMS MSD mechanism below).
 simulate_score_ve_cell <- function(ve_max, mean_score, sd_score, n_draws = 200000) {
 
   unvax_score <- round(pmin(pmax(rnorm(n_draws, mean_score, sd_score), 1), 12))
@@ -143,50 +171,140 @@ simulate_score_ve_cell <- function(ve_max, mean_score, sd_score, n_draws = 20000
   list(p_unvax = p_unvax, p_vax = p_vax)
 }
 
-# Calibrate ve_max so that the incidence-weighted average VE against
-# "score >= 6" diarrhea across all country x agegrp cells equals the
-# target ve_severity.
-calibrate_ve_max <- function(target_ve_severity, score_params,
-                             diarrhea_ir, n_draws = 200000) {
+# Log-odds from a named GLM coef vector — mirrors logodds_from_coefs() in
+# 2-functions.R / 2-functions.cpp exactly. Duplicated here (rather than
+# sourced from 2-functions.R) because 1-parameters.R runs first in the
+# pipeline and calibrate_ve_max() needs it to simulate gemsdef probabilities
+# during calibration. Vectorized over `score_vec` (unlike the original,
+# which handles one child at a time) since calibration works with a whole
+# vector of Monte Carlo score draws per country/agegrp cell at once.
+gemsdef_logodds_vec <- function(gems_coefs, age_group, country, score_vec) {
+  lp <- gems_coefs["(Intercept)"]
+
+  age_key <- paste0("agegrp", age_group)
+  if (age_key %in% names(gems_coefs)) lp <- lp + gems_coefs[age_key]
+
+  country_key <- paste0("country_id", country)
+  if (country_key %in% names(gems_coefs)) lp <- lp + gems_coefs[country_key]
+
+  score_coef <- if ("score" %in% names(gems_coefs)) gems_coefs["score"] else 0
+
+  unname(lp + score_coef * score_vec)
+}
+
+# Simulate the score -> gemsdef chain (vectorized) to estimate the
+# CONDITIONAL (case-severity) VE against GEMS MSD for a candidate ve_max,
+# for one country/agegrp cell — i.e. P(gemsdef == 1) among children who
+# already have Shigella diarrhea, vax vs. unvax. Uses the analytic mean
+# P(gemsdef==1) = mean(plogis(logodds)) over the drawn score distribution
+# rather than an extra layer of Bernoulli draws, since only the expectation
+# is needed here (lower Monte Carlo noise for the same n_draws than
+# rbinom(n_draws, 1, plogis(lp)) would give).
+simulate_gems_ve_cell <- function(ve_max, mean_score, sd_score, gems_coefs,
+                                  age_group, country, n_draws = 200000) {
+
+  unvax_score <- round(pmin(pmax(rnorm(n_draws, mean_score, sd_score), 1), 12))
+  vax_score   <- shrink_score(unvax_score, ve_max)
+
+  lp_unvax <- gemsdef_logodds_vec(gems_coefs, age_group, country, unvax_score)
+  lp_vax   <- gemsdef_logodds_vec(gems_coefs, age_group, country, vax_score)
+
+  p_unvax <- mean(plogis(lp_unvax))
+  p_vax   <- mean(plogis(lp_vax))
+
+  list(p_unvax = p_unvax, p_vax = p_vax)
+}
+
+# ---------------------------------------------------------------
+# Calibrate ve_max so that the AVERAGE of the two MARGINAL (population-
+# level) VEs against MSD — "score >= 6" and GEMS MSD — equals
+# target_ve_severity.
+#
+# "Marginal" here means VE against the truth columns actually used
+# downstream (sev.score.shigella_diarrhea / sev.gems.shigella_diarrhea =
+# shigella_diarrhea==1 & <severity criterion>), which require BOTH a
+# Shigella diarrhea episode occurring AND that episode being severe. Since
+# vaccination reduces both independently — overall Shigella diarrhea
+# incidence via ve_disease (vax_IR_shigella = IR_shigella*(1-ve_disease)),
+# and conditional case-severity via this shrinkage mechanism — the two
+# effects compound multiplicatively rather than target_ve_severity being
+# the achieved marginal VE directly:
+#   marginal_ve = 1 - (1 - ve_disease) * (1 - conditional_ve)
+# This function inverts that relationship (per severity definition, then
+# averaged) to solve for the ve_max that makes the AVERAGE marginal VE hit
+# target_ve_severity, folding ve_disease into the objective rather than
+# treating target_ve_severity as a case-conditional target as before.
+# ---------------------------------------------------------------
+calibrate_ve_max <- function(target_ve_severity, score_params, gems_coefs,
+                             diarrhea_ir, ve_disease, n_draws = 200000) {
 
   weights <- score_params %>%
     left_join(diarrhea_ir, by = c("country_id", "agegrp")) %>%
     mutate(weight = IR_shigella / sum(IR_shigella))
 
-  ve_objective <- function(ve_max) {
+  achieved_ve_fn <- function(ve_max) {
     cell_results <- weights %>%
       rowwise() %>%
       mutate(
-        res     = list(simulate_score_ve_cell(ve_max, mean_score, sd_score, n_draws)),
-        p_unvax = res$p_unvax,
-        p_vax   = res$p_vax
+        score_res     = list(simulate_score_ve_cell(ve_max, mean_score, sd_score, n_draws)),
+        p_unvax_score = score_res$p_unvax,
+        p_vax_score   = score_res$p_vax,
+        gems_res      = list(simulate_gems_ve_cell(ve_max, mean_score, sd_score,
+                                                    gems_coefs, agegrp, country_id, n_draws)),
+        p_unvax_gems  = gems_res$p_unvax,
+        p_vax_gems    = gems_res$p_vax
       ) %>%
       ungroup()
 
-    weighted_p_unvax <- sum(cell_results$p_unvax * cell_results$weight)
-    weighted_p_vax   <- sum(cell_results$p_vax   * cell_results$weight)
-    achieved_ve      <- 1 - (weighted_p_vax / weighted_p_unvax)
+    weighted_p_unvax_score <- sum(cell_results$p_unvax_score * cell_results$weight)
+    weighted_p_vax_score   <- sum(cell_results$p_vax_score   * cell_results$weight)
+    weighted_p_unvax_gems  <- sum(cell_results$p_unvax_gems  * cell_results$weight)
+    weighted_p_vax_gems    <- sum(cell_results$p_vax_gems    * cell_results$weight)
 
-    achieved_ve - target_ve_severity
+    # conditional (case-severity) VE, per definition
+    cond_ve_score <- 1 - (weighted_p_vax_score / weighted_p_unvax_score)
+    cond_ve_gems  <- 1 - (weighted_p_vax_gems   / weighted_p_unvax_gems)
+
+    # marginal (population-level) VE, per definition — compounds the
+    # case-severity effect with the separate ve_disease reduction
+    marginal_ve_score <- 1 - (1 - ve_disease) * (1 - cond_ve_score)
+    marginal_ve_gems  <- 1 - (1 - ve_disease) * (1 - cond_ve_gems)
+
+    mean(c(marginal_ve_score, marginal_ve_gems))
   }
 
-  # Sanity-check the achievable range before calling uniroot. Unlike the
-  # GEMS MSD target, "score >= 6" has no GLM-intercept floor — at
-  # ve_max = 1, every score is shrunk toward 1, so P(score >= 6 | vax)
-  # should approach 0 and VE should approach 100%. This check is kept as
-  # a safeguard in case score distributions are unusual in some cell.
-  ve_at_0    <- ve_objective(0)     + target_ve_severity
-  ve_at_ceil <- ve_objective(0.999) + target_ve_severity
+  ve_objective <- function(ve_max) achieved_ve_fn(ve_max) - target_ve_severity
+
+  # Sanity-check the achievable range before calling uniroot. At ve_max = 0
+  # (no case-severity shrinkage at all), the achieved marginal VE is not 0
+  # under this formulation — it's exactly ve_disease, since vaccination
+  # still reduces overall Shigella diarrhea incidence even with no severity
+  # effect. The achievable ceiling as ve_max -> 1 is capped below 100% for
+  # GEMS MSD by its GLM intercept (unlike "score >= 6", which has no such
+  # floor), so the ceiling here is whatever the average of the two
+  # definitions reaches, not necessarily near 100%.
+  ve_at_0    <- achieved_ve_fn(0)
+  ve_at_ceil <- achieved_ve_fn(0.999)
 
   if (ve_at_ceil < target_ve_severity) {
     stop(sprintf(
       paste0(
-        "Target VE against score >= 6 diarrhea (%.1f%%) is unreachable.\n",
-        "  Achieved VE at ve_max = 0     : %.1f%%\n",
-        "  Achieved VE at ve_max = 0.999 : %.1f%%  <-- ceiling for this mechanism\n",
+        "Target average marginal VE against MSD (%.1f%%) is unreachable.\n",
+        "  Achieved average marginal VE at ve_max = 0     : %.1f%%\n",
+        "  Achieved average marginal VE at ve_max = 0.999 : %.1f%%  <-- ceiling for this mechanism\n",
         "Lower ve_severity below %.1f%%."
       ),
       target_ve_severity * 100, ve_at_0 * 100, ve_at_ceil * 100, ve_at_ceil * 100
+    ))
+  }
+
+  if (ve_at_0 > target_ve_severity) {
+    stop(sprintf(
+      paste0(
+        "Target average marginal VE against MSD (%.1f%%) is already exceeded at ve_max = 0 ",
+        "(%.1f%%), i.e. by ve_disease alone. Raise ve_severity above %.1f%%, or lower ve_disease."
+      ),
+      target_ve_severity * 100, ve_at_0 * 100, ve_at_0 * 100
     ))
   }
 
@@ -194,38 +312,50 @@ calibrate_ve_max <- function(target_ve_severity, score_params,
 }
 
 # ---------------------------------------------------------------
-# Cache for calibrated ve_max values, keyed by target ve_severity.
+# Cache for calibrated ve_max values, keyed by (target ve_severity,
+# ve_disease).
 #
-# calibrate_ve_max() involves Monte Carlo draws (rnorm/rbinom with no fixed
-# seed) inside uniroot()'s root-finding, so two independent calls with the
-# same target_ve_severity will converge to slightly different ve_max values
-# due to sampling noise. Scenarios that share the same ve_severity target
-# (e.g. "Main", "VE.inf0.0", "VE.dis0.3", etc. all use ve_severity = 0.60)
+# calibrate_ve_max() involves Monte Carlo draws (rnorm with no fixed seed)
+# inside uniroot()'s root-finding, so two independent calls with the same
+# inputs will converge to slightly different ve_max values due to sampling
+# noise. Scenarios that share the same ve_severity target AND ve_disease
+# (e.g. "Main", "VE.inf0.0", both at ve_severity = 0.60 / ve_disease = 0.40)
 # should use an IDENTICAL ve_max so that comparisons across those scenarios
 # isolate the effect of the parameter that actually differs between them.
-# Caching by ve_severity guarantees this and also avoids re-running the
-# (relatively expensive) calibration search for repeated targets.
+#
+# NOTE: unlike the previous (case-conditional) calibration, ve_disease is
+# now folded into the calibration objective itself (marginal VE compounds
+# both effects), so scenarios that vary ve_disease at a fixed ve_severity
+# (e.g. "VE.dis0.3") will now legitimately get a DIFFERENT ve_max than
+# "Main" — that's expected, not a caching bug: a lower ve_disease needs
+# more case-severity shrinkage to reach the same average marginal target.
+# Caching by (ve_severity, ve_disease) together guarantees identical ve_max
+# only for genuinely identical calibration inputs, and still avoids
+# re-running the (relatively expensive) calibration search for repeats.
 # ---------------------------------------------------------------
 .ve_max_cache <- new.env(parent = emptyenv())
 
-get_calibrated_ve_max <- function(ve_severity, score_params,
-                                  diarrhea_ir, n_draws = 200000) {
-  cache_key <- as.character(ve_severity)
+get_calibrated_ve_max <- function(ve_severity, score_params, gems_coefs,
+                                  diarrhea_ir, ve_disease, n_draws = 200000) {
+  cache_key <- paste0("sev", ve_severity, "_dis", ve_disease)
 
   if (!exists(cache_key, envir = .ve_max_cache, inherits = FALSE)) {
-    message(sprintf("Calibrating ve_max for target VE against score >= 6 = %.2f...",
-                    ve_severity))
+    message(sprintf(
+      "Calibrating ve_max for average marginal VE against MSD (score/gems) = %.2f (ve_disease = %.2f)...",
+      ve_severity, ve_disease))
     calibrated <- calibrate_ve_max(
       target_ve_severity = ve_severity,
       score_params        = score_params,
+      gems_coefs          = gems_coefs,
       diarrhea_ir         = diarrhea_ir,
+      ve_disease          = ve_disease,
       n_draws             = n_draws
     )
     assign(cache_key, calibrated, envir = .ve_max_cache)
-    message(sprintf("  -> calibrated ve_max = %.4f (cached for ve_severity = %s)",
+    message(sprintf("  -> calibrated ve_max = %.4f (cached for %s)",
                     calibrated, cache_key))
   } else {
-    message(sprintf("Using cached ve_max for ve_severity = %s -> ve_max = %.4f",
+    message(sprintf("Using cached ve_max for %s -> ve_max = %.4f",
                     cache_key, get(cache_key, envir = .ve_max_cache)))
   }
 
@@ -247,14 +377,19 @@ f.param <- function(ve_infection,
     mutate(vax_predicted_prob = (predicted_prob + (IR_shigella - vax_IR_shigella)) * (1 - ve_infection))
   
   # Shigella severity: calibrate the linear severity-dependent shrinkage
-  # parameter (ve_max) so the resulting VE against "score >= 6" diarrhea
-  # equals ve_severity. The score draw itself is unaffected by vax status —
-  # shrinkage is applied post-draw inside simulate_trial. Cached so that
-  # scenarios sharing the same ve_severity target get an identical ve_max.
+  # parameter (ve_max) so the AVERAGE of the marginal VEs against
+  # "score >= 6" MSD and GEMS MSD equals ve_severity (see calibrate_ve_max()
+  # for why "marginal" — it compounds with ve_disease, since both MSD truth
+  # definitions require a Shigella diarrhea episode AND severity). The score
+  # draw itself is unaffected by vax status — shrinkage is applied post-draw
+  # inside simulate_trial. Cached so that scenarios sharing the same
+  # (ve_severity, ve_disease) pair get an identical ve_max.
   ve_max_calibrated <- get_calibrated_ve_max(
     ve_severity   = ve_severity,
     score_params  = sev_params$score_params,
-    diarrhea_ir   = diarrhea_ir
+    gems_coefs    = sev_params$gems_params$coefs,
+    diarrhea_ir   = diarrhea_ir,
+    ve_disease    = ve_disease
   )
   
   sev_params_out <- sev_params
