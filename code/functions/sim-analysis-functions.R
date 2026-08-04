@@ -89,13 +89,34 @@ within_sim_summarise <- function(raw, sim_id) {
     mutate(sim = sim_id) %>%
     select(sim, country_id, endpoint, TP, FN, TN, FP, sensitivity, specificity)
 
+  # pooled ("All Sites") counts: sum TP/FN/TN/FP across countries within this
+  # sim before recomputing sensitivity/specificity, rather than averaging
+  # site-level rates, so sites with more events contribute proportionally
+  # more to the pooled estimate.
+  ss_pooled <- ss %>%
+    group_by(sim, endpoint) %>%
+    summarise(
+      TP = sum(TP), FN = sum(FN), TN = sum(TN), FP = sum(FP),
+      .groups = "drop"
+    ) %>%
+    mutate(
+      sensitivity = TP / (TP + FN),
+      specificity = TN / (TN + FP),
+      country_id  = "ALL"
+    ) %>%
+    select(sim, country_id, endpoint, TP, FN, TN, FP, sensitivity, specificity)
+
+  ss <- bind_rows(ss, ss_pooled)
+
   # --- per-sim incidence summary: aggregate to country x vax x endpoint ---
   # calculate_person_time_all_cpp returns one row per child x country x endpoint.
   # We immediately reduce to 168 rows (4 countries x 2 vax x 21 endpoints)
   # so that only this tiny summary is returned to the main process.
-  pt <- calculate_person_time_all_cpp(df, truth_cols, all_endpoints) %>%
+  pt_by_country <- calculate_person_time_all_cpp(df, truth_cols, all_endpoints) %>%
     left_join(df %>% select(sim, country_id, child, vax) %>% distinct(),
-              by = c("sim", "country_id", "child")) %>%
+              by = c("sim", "country_id", "child"))
+
+  pt <- pt_by_country %>%
     group_by(sim, country_id, vax, endpoint) %>%
     summarise(
       risk_true      = mean(true_event),
@@ -105,6 +126,24 @@ within_sim_summarise <- function(raw, sim_id) {
       incidence_bias = incidence_obs - incidence_true,
       .groups = "drop"
     )
+
+  # pooled ("All Sites") incidence/risk: sum events and person-time across
+  # countries within this sim before taking ratios, mirroring the ss
+  # pooling above, so sites contribute in proportion to their event/
+  # person-time totals rather than being averaged as equally-weighted rates.
+  pt_pooled <- pt_by_country %>%
+    group_by(sim, vax, endpoint) %>%
+    summarise(
+      risk_true      = mean(true_event),
+      risk_obs       = mean(obs_event),
+      incidence_true = sum(true_event)  / sum(person_time_true),
+      incidence_obs  = sum(obs_event)   / sum(person_time_obs),
+      incidence_bias = incidence_obs - incidence_true,
+      .groups = "drop"
+    ) %>%
+    mutate(country_id = "ALL")
+
+  pt <- bind_rows(pt, pt_pooled)
 
   list(ss = ss, pt = pt)
 }
@@ -132,8 +171,8 @@ f.aggregate_ss <- function(ss_list) {
     select(-measure_raw) %>%
     rename(mean = mean, lower = lower, upper = upper) %>%
     mutate(country_id = factor(country_id,
-                               levels = c("BG", "IN", "PE", "PK"),
-                               labels = c("Bangladesh", "India", "Peru", "Pakistan")))
+                               levels = c("BG", "IN", "PE", "PK", "ALL"),
+                               labels = c("Bangladesh", "India", "Peru", "Pakistan", "All Sites")))
 }
 
 # ---------------------------------------------------------------
@@ -194,8 +233,8 @@ f.aggregate_ve <- function(pt_list, super_true_ve) {
       select(-starts_with("bias_"))
   ) %>%
     mutate(country_id = factor(country_id,
-                               levels = c("BG", "IN", "PE", "PK"),
-                               labels = c("Bangladesh", "India", "Peru", "Pakistan")))
+                               levels = c("BG", "IN", "PE", "PK", "ALL"),
+                               labels = c("Bangladesh", "India", "Peru", "Pakistan", "All Sites")))
 
   # Format risk
   risk_df <- bind_rows(
@@ -211,8 +250,8 @@ f.aggregate_ve <- function(pt_list, super_true_ve) {
       select(-starts_with("obs_"))
   ) %>%
     mutate(country_id = factor(country_id,
-                               levels = c("BG", "IN", "PE", "PK"),
-                               labels = c("Bangladesh", "India", "Peru", "Pakistan")))
+                               levels = c("BG", "IN", "PE", "PK", "ALL"),
+                               labels = c("Bangladesh", "India", "Peru", "Pakistan", "All Sites")))
 
   # VE
   ve_df <- incidence_by_country_sim %>%
@@ -270,8 +309,8 @@ f.aggregate_ve <- function(pt_list, super_true_ve) {
       rename(mean = bias_ve_sim_mean, lower = bias_ve_sim_lower, upper = bias_ve_sim_upper)
   ) %>%
     mutate(country_id = factor(country_id,
-                               levels = c("BG", "IN", "PE", "PK"),
-                               labels = c("Bangladesh", "India", "Peru", "Pakistan")))
+                               levels = c("BG", "IN", "PE", "PK", "ALL"),
+                               labels = c("Bangladesh", "India", "Peru", "Pakistan", "All Sites")))
 
   list(incidence = inc_df, risk = risk_df, ve = ve_out)
 }
