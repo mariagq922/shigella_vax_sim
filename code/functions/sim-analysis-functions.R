@@ -264,29 +264,69 @@ f.aggregate_ve <- function(pt_list, super_true_ve) {
     mutate(
       ve_sim_true = pmax(0, 1 - (incidence_true_1 / incidence_true_0)),
       ve_obs      = pmax(0, 1 - (incidence_obs_1  / incidence_obs_0)),
+      # "(sim)" bias: PAIRED per sim — this trial's observed VE vs. this
+      # SAME trial's own true VE. Reflects measurement/misclassification
+      # bias only, netting out between-sim sampling noise in ve_sim_true
+      # itself (since both sides of the subtraction come from the same
+      # replicate).
       ve_sim_bias = ve_obs - ve_sim_true
     ) %>%
+    # unsuffixed "true VE": pooled across the four real sites' sims only
+    # (country_id != "ALL"). "ALL" is itself an aggregate of those sites,
+    # so it's excluded from the average here to avoid double-counting/
+    # distorting it — "ALL"'s own ve_obs still gets compared against this
+    # average below. For "All diarrhea" endpoints this is moot: ve_disease
+    # is applied as the same multiplicative factor to every site's
+    # IR_shigella (vax_IR_shigella = IR_shigella * (1 - ve_disease); see
+    # f.param() in 1-parameters.R), so the true VE against any Shigella
+    # diarrhea is identical across sites by construction and
+    # super_true_ve already IS that value everywhere. For MSD endpoints
+    # (score and gems), ve_max is a single scalar too, but works through a
+    # nonlinear/discrete mechanism, so the realized true VE genuinely
+    # differs by site (see calibrate_ve_max() comments in 1-parameters.R)
+    # — hence averaging the simulated true-event VE across the real sites
+    # as the benchmark here.
     group_by(endpoint) %>%
     mutate(
-      ve_true = ifelse(grepl("sev", endpoint), mean(ve_sim_true), as.numeric(super_true_ve)),
+      ve_true = ifelse(grepl("sev", endpoint),
+                       mean(ve_sim_true[country_id != "ALL"]),
+                       as.numeric(super_true_ve)),
       ve_bias = ve_obs - ve_true
+    ) %>%
+    ungroup() %>%
+    # "(site-specific)": each sim's observed VE compared to a FIXED
+    # benchmark — the average true VE for THIS site across all its sims —
+    # rather than paired per sim as in "(sim)" above. Point estimate ends
+    # up numerically equal to "(sim)"'s (mean(A-B) = mean(A) - mean(B)
+    # either way), but the bias distribution here also carries the
+    # between-sim sampling noise in ve_sim_true that the paired "(sim)"
+    # version nets out, since every sim in this site is compared against
+    # the same fixed average rather than its own trial's true VE.
+    group_by(country_id, endpoint) %>%
+    mutate(
+      ve_true_site = mean(ve_sim_true),
+      ve_bias_site = ve_obs - ve_true_site
     ) %>%
     ungroup() %>%
     group_by(country_id, endpoint) %>%
     summarise(
-      true_ve           = mean(ve_true),
-      true_ve_sim_mean  = mean(ve_sim_true),
-      true_ve_sim_lower = quantile(ve_sim_true, 0.025),
-      true_ve_sim_upper = quantile(ve_sim_true, 0.975),
-      obs_ve_mean       = mean(ve_obs),
-      obs_ve_lower      = quantile(ve_obs, 0.025),
-      obs_ve_upper      = quantile(ve_obs, 0.975),
-      bias_ve_sim_mean  = mean(ve_sim_bias),
-      bias_ve_sim_lower = quantile(ve_sim_bias, 0.025),
-      bias_ve_sim_upper = quantile(ve_sim_bias, 0.975),
-      bias_ve_mean      = mean(ve_bias),
-      bias_ve_lower     = quantile(ve_bias, 0.025),
-      bias_ve_upper     = quantile(ve_bias, 0.975),
+      true_ve            = mean(ve_true),
+      true_ve_sim_mean   = mean(ve_sim_true),
+      true_ve_sim_lower  = quantile(ve_sim_true, 0.025),
+      true_ve_sim_upper  = quantile(ve_sim_true, 0.975),
+      true_ve_site       = mean(ve_true_site),
+      obs_ve_mean        = mean(ve_obs),
+      obs_ve_lower       = quantile(ve_obs, 0.025),
+      obs_ve_upper       = quantile(ve_obs, 0.975),
+      bias_ve_mean       = mean(ve_bias),
+      bias_ve_lower      = quantile(ve_bias, 0.025),
+      bias_ve_upper      = quantile(ve_bias, 0.975),
+      bias_ve_sim_mean   = mean(ve_sim_bias),
+      bias_ve_sim_lower  = quantile(ve_sim_bias, 0.025),
+      bias_ve_sim_upper  = quantile(ve_sim_bias, 0.975),
+      bias_ve_site_mean  = mean(ve_bias_site),
+      bias_ve_site_lower = quantile(ve_bias_site, 0.025),
+      bias_ve_site_upper = quantile(ve_bias_site, 0.975),
       .groups = "drop"
     ) %>%
     label_endpoints()
@@ -298,6 +338,9 @@ f.aggregate_ve <- function(pt_list, super_true_ve) {
     ve_df %>% select(country_id, endpoint, severity, starts_with("true_ve_sim_")) %>%
       mutate(measure = "True VE (sim)") %>%
       rename(mean = true_ve_sim_mean, lower = true_ve_sim_lower, upper = true_ve_sim_upper),
+    ve_df %>% select(country_id, endpoint, severity, true_ve_site) %>%
+      mutate(measure = "True VE (site-specific)", mean = true_ve_site, lower = true_ve_site, upper = true_ve_site) %>%
+      select(-true_ve_site),
     ve_df %>% select(country_id, endpoint, severity, starts_with("obs_ve_")) %>%
       mutate(measure = "Observed VE") %>%
       rename(mean = obs_ve_mean, lower = obs_ve_lower, upper = obs_ve_upper),
@@ -306,7 +349,10 @@ f.aggregate_ve <- function(pt_list, super_true_ve) {
       rename(mean = bias_ve_mean, lower = bias_ve_lower, upper = bias_ve_upper),
     ve_df %>% select(country_id, endpoint, severity, starts_with("bias_ve_sim_")) %>%
       mutate(measure = "VE Bias (sim)") %>%
-      rename(mean = bias_ve_sim_mean, lower = bias_ve_sim_lower, upper = bias_ve_sim_upper)
+      rename(mean = bias_ve_sim_mean, lower = bias_ve_sim_lower, upper = bias_ve_sim_upper),
+    ve_df %>% select(country_id, endpoint, severity, starts_with("bias_ve_site_")) %>%
+      mutate(measure = "VE Bias (site-specific)") %>%
+      rename(mean = bias_ve_site_mean, lower = bias_ve_site_lower, upper = bias_ve_site_upper)
   ) %>%
     mutate(country_id = factor(country_id,
                                levels = c("BG", "IN", "PE", "PK", "ALL"),
