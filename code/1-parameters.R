@@ -63,6 +63,61 @@ ve_ct        <- 0.10  # reduction in pathogen quantity among breakthrough cases
 # effects that score shrinkage can't touch, so high VE targets could be
 # mathematically unreachable. "score >= 6" is fully determined by the
 # (post-shrinkage) score, so VE can in principle reach close to 100%.
+#
+# Known limitation — score >= 6 VE bias (all sites; worst for Pakistan)
+# -----------------------------------------------------------------------
+# With ve_max calibrated to ~0.39, integer rounding means only one score
+# value crosses the threshold: score 6 → vax_score 5. Scores 7–12 all
+# shrink but remain >= 6:
+#
+#   score  vax_score (ve_max ≈ 0.39)   crosses threshold?
+#   6      5                             YES
+#   7      6                             no
+#   8      6                             no
+#   9–12   6–7                           no
+#
+# This applies to ALL sites identically (ve_max is a single scalar). The
+# consequence is that the true VE against score >= 6 reduces to an identity:
+#
+#   VE ≈ P(score = 6) / P(score >= 6)  =  "frac_rescuable"
+#
+# i.e., the fraction of above-threshold cases sitting exactly at score = 6.
+# That fraction — and therefore the achievable VE — varies considerably
+# across sites based on how far each score distribution extends above 6:
+#
+#   site          mean_score  frac_rescuable  true VE vs score >= 6
+#   BG 12-17mo    3.67        ~67%            ~66%
+#   BG 18-24mo    3.42        ~70%            ~70%
+#   IN 12-17mo    4.58        ~42%            ~42%   <- also notably low
+#   IN 18-24mo    2.87        ~69%            ~69%
+#   PE 12-17mo    3.72        ~60%            ~60%
+#   PE 18-24mo    3.77        ~52%            ~52%
+#   PK 12-17mo    6.27        ~25%            ~25%   <- worst affected
+#   PK 18-24mo    4.98        ~35%            ~34%
+#
+# Pakistan is the most affected because its score distributions are centered
+# near or above the threshold (mean 6.27 at 12-17mo, 4.98 at 18-24mo) —
+# about 75% of its score >= 6 cases have scores 7–12 and cannot be rescued.
+# India (12-17mo) is also notably low at ~42%. Bangladesh achieves the
+# highest rescue rates (~67–70%) because its low mean scores (~3.4–3.7)
+# concentrate above-threshold cases right at score = 6.
+#
+# The VE bias seen in output reflects this: f.aggregate_ve() uses the grand
+# mean ve_sim_true across all four countries as the benchmark for severity
+# endpoints (to avoid circularity with country-specific true VEs that differ
+# by design). Sites with low frac_rescuable (PK, IN 12-17mo) show negative
+# VE bias for the score >= 6 family; sites with high frac_rescuable (BG)
+# show positive VE bias. This is a structural modeling constraint, NOT trial
+# inefficiency or diagnostic misclassification. Switching to equal site
+# weights in the calibration does not resolve it: there is no single ve_max
+# that brings all sites near 60%, because raising ve_max enough for Pakistan
+# (~0.55–0.60) would push Bangladesh, Peru, and India to ~100% VE.
+#
+# The GEMS MSD endpoint is less affected at all sites because GEMS MSD is a
+# continuous logit: any score reduction (even one that keeps score >= 6)
+# lowers the predicted GEMS MSD probability, so the vaccine's effect
+# accumulates across the full score distribution rather than only at the
+# 6→5 boundary.
 # ---------------------------------------------------------------
 
 # Apply the linear severity-dependent shrinkage to a vector of scores
