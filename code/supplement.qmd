@@ -38,19 +38,21 @@ inc_df    <- readRDS(here::here("clean data", "inc_results3.RDS"))
 risk_df   <- readRDS(here::here("clean data", "risk_results3.RDS"))
 ve_df     <- readRDS(here::here("clean data", "ve_results3.RDS"))
 sample.df <- readRDS(here::here("clean data", "sample_sizes3.RDS"))
+sample.total.df <- readRDS(here::here("clean data", "sample_sizes3_comparison.RDS"))
 
 # ── Label updates ─────────────────────────────────────────────────────────────
-datasets <- c("ss.df", "inc_df", "risk_df", "ve_df", "sample.df")
+datasets <- c("ss.df", "inc_df", "risk_df", "ve_df", "sample.df", "sample.total.df")
 for (d in datasets) {
   temp <- get(d)
-  temp$severity[temp$severity == "MAL-ED Score >=6"] <- "Severity score >=6"
+  temp$severity[temp$severity == "MAL-ED Score >=6"] <- "Score-based MSD"
+  temp$severity[temp$severity == "GEMS MSD"] <- "Criteria-based MSD"
   if ("endpoint" %in% names(temp))
     temp$endpoint <- gsub("Endpoint Culture", "Endpoint 5", temp$endpoint)
   assign(d, temp)
 }
 
 # ── Scenario factor labels ─────────────────────────────────────────────────────
-dfs <- list(ss.df, inc_df, risk_df, ve_df, sample.df)
+dfs <- list(ss.df, inc_df, risk_df, ve_df, sample.df, sample.total.df)
 dfs <- map(dfs, ~ .x %>%
   mutate(scenario = factor(scenario,
     levels = c("Main","VE.inf0.0","VE.inf0.2","VE.dis0.3","VE.dis0.5",
@@ -60,7 +62,7 @@ dfs <- map(dfs, ~ .x %>%
                "0% reduction in pathogen quantity",
                "20% reduction in pathogen quantity"))))
 ss.df <- dfs[[1]]; inc_df <- dfs[[2]]; risk_df <- dfs[[3]]
-ve_df  <- dfs[[4]]; sample.df <- dfs[[5]]
+ve_df  <- dfs[[4]]; sample.df <- dfs[[5]]; sample.total.df <- dfs[[6]]
 
 # ── Build tables ──────────────────────────────────────────────────────────────
 # ── CI values use \makecell{est\pct{}\tbr{}(lo, hi)} so the 95% SI appears
@@ -114,8 +116,8 @@ main.ss.spec.tbl <- make_ss_tbl("Specificity")
 main.ve.tbl <- ve_df %>%
   filter(scenario == "Main") %>%
   filter(measure == "Observed VE" |
-           (measure == "True VE" & grepl("^Endpoint 1:", endpoint))) %>%
-  mutate(endpoint = ifelse(measure == "True VE" & grepl("^Endpoint 1:", endpoint),
+           (measure == "True VE (site-specific)" & grepl("^Endpoint 1:", endpoint))) %>%
+  mutate(endpoint = ifelse(measure == "True VE (site-specific)" & grepl("^Endpoint 1:", endpoint),
                            "AATrue VE", endpoint)) %>%
   mutate(val = ifelse(endpoint == "AATrue VE",
     paste0("\\makecell{", sprintf("%.1f", 100*mean), "\\pct{}}"),
@@ -124,11 +126,11 @@ main.ve.tbl <- ve_df %>%
   distinct() %>% arrange(severity, country_id, endpoint) %>%
   pivot_wider(names_from = "endpoint", values_from = "val",
               names_sep = "|||") |>
-  rename(`True VE` = `AATrue VE`)
+  rename(`Realized True VE` = `AATrue VE`)
 
 # Table 3: VE bias (two-line CI values)
 main.ve.bias.tbl <- ve_df %>%
-  filter(scenario == "Main", measure == "VE Bias") %>%
+  filter(scenario == "Main", measure == "VE Bias (site-specific)") %>%
   mutate(val = ci_val(mean, lower, upper)) %>%
   select(severity, country_id, endpoint, val) %>%
   distinct() %>% arrange(severity, country_id, endpoint) %>%
@@ -137,10 +139,9 @@ main.ve.bias.tbl <- ve_df %>%
 # Tables 4A & 4B: sens/spec ranges — severity column, scenario group headers
 make_ss_range_tbl <- function(m) {
   ss.df %>%
-    filter(measure == m) %>%
+    filter(measure == m, country_id == "All Sites") %>%
     group_by(severity, scenario, endpoint) %>%
-    mutate(range = paste0(sprintf("%.1f", 100*min(mean)), " - ",
-                          sprintf("%.1f", 100*max(mean)))) %>%
+    mutate(range = paste0(sprintf("%.1f", 100*min(mean)),"%")) %>%
     select(severity, scenario, endpoint, range) %>%
     distinct() %>%
     add_scenario_labels() %>%
@@ -155,10 +156,9 @@ ss.spec.tbl <- make_ss_range_tbl("Specificity")
 
 # Table 5: VE bias ranges — severity column, scenario group headers
 ve.bias.tbl <- ve_df %>%
-  filter(measure == "VE Bias") %>%
+  filter(measure == "VE Bias (site-specific)", country_id == "All Sites") %>%
   group_by(severity, scenario, endpoint) %>%
-  mutate(range = paste0(sprintf("%.1f", 100*min(mean)), " - ",
-                        sprintf("%.1f", 100*max(mean)))) %>%
+  mutate(range = paste0(sprintf("%.1f", 100*min(mean)),"%")) %>%
   select(severity, scenario, endpoint, range) %>%
   distinct() %>%
   add_scenario_labels() %>%
@@ -169,13 +169,12 @@ ve.bias.tbl <- ve_df %>%
   select(-scenario)
 
 # Table 6: sample size % differences — severity column, scenario group headers
-sample.tbl <- sample.df %>%
+sample.tbl <- sample.total.df %>%
   group_by(scenario) %>%
-  mutate(min_n    = min(ntotal),
-         pct_diff = (ntotal - min_n) / ((ntotal + min_n) / 2)) %>%
+  mutate(min_n    = min(ntotal_sum_of_sites),
+         pct_diff = (ntotal_sum_of_sites - min_n) / ((ntotal_sum_of_sites + min_n) / 2)) %>%
   group_by(severity, scenario, endpoint) %>%
-  mutate(range = paste0(sprintf("%.1f", 100*min(pct_diff)), "% - ",
-                        sprintf("%.1f", 100*max(pct_diff)), "%")) %>%
+  mutate(range = paste0(sprintf("%.1f", 100*min(pct_diff)),"%")) %>%
   select(severity, scenario, endpoint, range) %>%
   distinct() %>%
   add_scenario_labels() %>%
@@ -194,6 +193,7 @@ format_ep <- function(ep_name) {
   ep <- trimws(gsub("  +", " ", gsub("[\n]", " ", ep_name)))
   ep <- sub("(Endpoint [^:]+:) +", "\\1\n", ep)
   ep <- gsub("no ", "no\n", ep)
+  ep <- sub("Realized True VE", "Realized\nTrue VE", ep)   # add this line
   lines <- strsplit(ep, "\n")[[1]]
   paste0("\\makecell{", paste(lines, collapse = "\\tbr{}"), "}")
 }
@@ -356,8 +356,8 @@ make_ep_kable(
   id_cols = c("severity", "country_id"),
   caption = paste0(
     "Supplementary Table 1A. Sensitivity of each proposed endpoint to distinguish ",
-    "true Shigella diarrhea of any severity (all diarrhea), Shigella diarrhea that ",
-    "met the GEMS MSD criteria, and Shigella diarrhea with a severity score >=6."),
+    "true Shigella diarrhea of any severity (all diarrhea), criteria-based MSD, ",
+    "and score-based MSD."),
   footnote = paste0("Values are mean (95% simulation interval) across countries for the main ",
     "vaccine scenario."),
   fontsize = 9
@@ -373,8 +373,8 @@ make_ep_kable(
   id_cols = c("severity", "country_id"),
   caption = paste0(
     "Supplementary Table 1B. Specificity of each proposed endpoint to distinguish ",
-    "true Shigella diarrhea of any severity (all diarrhea), Shigella diarrhea that ",
-    "met the GEMS MSD criteria, and Shigella diarrhea with a severity score >=6."),
+    "true Shigella diarrhea of any severity (all diarrhea), criteria-based MSD, ",
+    "and score-based MSD."),
   footnote = paste0("Values are mean (95% simulation interval) across countries for the main ",
     "vaccine scenario."),
   fontsize = 9
@@ -391,8 +391,7 @@ make_ep_kable(
   caption = paste0(
     "Supplementary Table 2. True and observed vaccine efficacy (VE) when estimated ",
     "using each endpoint, for Shigella diarrhea of any severity (all diarrhea), ",
-    "Shigella diarrhea that met the GEMS MSD criteria, and Shigella diarrhea with a ",
-    "severity score >=6."),
+    "criteria-based MSD, and score-based MSD"),
   footnote = paste0("True VE (shown for Endpoint 1 only, as it is consistent ",
     "across endpoints) is the mean across simulation iterations. Observed VE is ",
     "mean (95% simulation interval). Main vaccine scenario."),
@@ -409,8 +408,7 @@ make_ep_kable(
   id_cols = c("severity", "country_id"),
   caption = paste0(
     "Supplementary Table 3. Bias in observed VE for Shigella diarrhea of any ",
-    "severity (all diarrhea), Shigella diarrhea that met the GEMS MSD criteria, ",
-    "and Shigella diarrhea with a severity score >=6 when using different trial ",
+    "severity (all diarrhea), criteria-based MSD, and score-based MSD when using different trial ",
     "endpoints."),
   footnote = paste0("Bias is measured as the absolute difference between observed and ",
     "true VE. Values are mean (95% simulation interval). Main vaccine scenario."),
