@@ -213,24 +213,6 @@ id_label <- function(col) switch(col,
   country_id = "Country", scenario = "Vaccine Scenario",
   severity = "Severity", col)
 
-# Endpoint name → \makecell{} with line breaks (uses preamble macros).
-format_ep <- function(ep_name) {
-  ep <- trimws(gsub("  +", " ", gsub("[\n]", " ", ep_name)))
-  ep <- sub("(Endpoint [^:]+:) +", "\\1\n", ep)
-  ep <- gsub("no ", "no\n", ep)
-  lines <- strsplit(ep, "\n")[[1]]
-  paste0("\\makecell{", paste(lines, collapse = "\\tbr{}"), "}")
-}
-
-# Escape % → \pct{} so the LaTeX macro survives pandoc processing.
-esc <- function(df) {
-  as.data.frame(lapply(df, function(col) {
-    if (is.character(col) || is.factor(col))
-      gsub("%", "\\pct{}", as.character(col), fixed = TRUE)
-    else col
-  }), check.names = FALSE, stringsAsFactors = FALSE)
-}
-
 # Standard landscape kable — pack_rows on id_cols[1], displays id_cols[-1].
 # id_col_widths: named list e.g. list("1"="2cm","2"="1cm") for column widths.
 make_ep_kable <- function(df, id_cols, caption, footnote, fontsize = 9,
@@ -392,8 +374,7 @@ make_ep_kable(
     "Supplementary Table 2. True and observed vaccine efficacy (VE) when estimated ",
     "using each endpoint, for Shigella diarrhea of any severity (all diarrhea), ",
     "criteria-based MSD, and score-based MSD"),
-  footnote = paste0("True VE (shown for Endpoint 1 only, as it is consistent ",
-    "across endpoints) is the mean across simulation iterations. Observed VE is ",
+  footnote = paste0("Realized true VE is estimated based on true Shigella diarrhea cases. Observed VE is ",
     "mean (95% simulation interval). Main vaccine scenario."),
   fontsize = 9
 )
@@ -411,7 +392,7 @@ make_ep_kable(
     "severity (all diarrhea), criteria-based MSD, and score-based MSD when using different trial ",
     "endpoints."),
   footnote = paste0("Bias is measured as the absolute difference between observed and ",
-    "true VE. Values are mean (95% simulation interval). Main vaccine scenario."),
+    "realized true VE. Values are mean (95% simulation interval). Main vaccine scenario."),
   fontsize = 9
 )
 ```
@@ -423,7 +404,7 @@ make_ep_kable(
 make_scenario_kable(
   df      = ss.sens.tbl,
   caption = paste0(
-    "Supplementary Table 4A. Range of mean sensitivity across countries, comparing ",
+    "Supplementary Table 4A. Sensitivity across all sites comparing ",
     "the main vaccine scenario to varying each vaccine effect to higher and lower ",
     "values than those in the main scenario."),
   footnote = "",
@@ -438,7 +419,7 @@ make_scenario_kable(
 make_scenario_kable(
   df      = ss.spec.tbl,
   caption = paste0(
-    "Supplementary Table 4B. Range of mean specificity across countries, comparing ",
+    "Supplementary Table 4B. Specificity across all sites comparing ",
     "the main vaccine scenario to varying each vaccine effect to higher and lower ",
     "values than those in the main scenario."),
   footnote = "",
@@ -453,7 +434,7 @@ make_scenario_kable(
 make_scenario_kable(
   df      = ve.bias.tbl,
   caption = paste0(
-    "Supplementary Table 5. Range of mean bias in observed VE across countries, ",
+    "Supplementary Table 5. Mean bias in observed VE across all sites, ",
     "comparing the main vaccine scenario to varying each vaccine effect to higher ",
     "and lower values than those in the main scenario."),
   footnote = "Bias is measured as the absolute difference between observed and true VE.",
@@ -468,11 +449,11 @@ make_scenario_kable(
 make_scenario_kable(
   df      = sample.tbl,
   caption = paste0(
-    "Supplementary Table 6. Range of percent difference in required trial size ",
-    "across countries relative to the smallest trial size within each vaccine ",
+    "Supplementary Table 6. Percent difference in required trial size ",
+    "across all sites relative to the smallest trial size within each vaccine ",
     "scenario, to detect an average difference in observed Shigella diarrhea risk ",
     "between vaccine and placebo groups with 80\\% power."),
-  footnote = paste0("Percent difference is calculated as $(n - n_{min}) / ((n + n_{min}) / 2)$, where $n_{min}$ is the smallest sample size across countries and endpoints within each scenario. Trial sizes assume every Shigella diarrhea episode defined by each endpoint is detected."),
+  footnote = paste0("Percent difference is calculated as $(n - n_{min}) / ((n + n_{min}) / 2)$, where $n_{min}$ is the smallest sample size across endpoints and disease outcomes (all diarrhea, critera-based MSD, score-based MSD) within each scenario. Trial sizes assume every Shigella diarrhea episode defined by each endpoint is detected."),
   fontsize = 9,
   footnote_escape = FALSE
 )
