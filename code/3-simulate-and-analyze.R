@@ -214,6 +214,19 @@ for (i in seq_along(ve_params_list)) {
 
   super_true_ve <- as.character(ve$ve_disease)
 
+  # Low-noise analytic true VE (per site + pooled, score and gems MSD
+  # separately) computed directly from this scenario's calibrated ve_max
+  # and DGP parameters — see compute_true_ve_by_site() in 1-parameters.R.
+  # Passed into f.aggregate_ve() to use as the unsuffixed "True VE"/
+  # "VE Bias" benchmark instead of the noisier simulated-trial average.
+  analytic_true_ve <- compute_true_ve_by_site(
+    score_params = sev_params2$score_params,
+    gems_coefs   = sev_params2$gems_params$coefs,
+    diarrhea_ir  = diarrhea_ir2,
+    ve_max       = sev_params2$ve_max,
+    ve_disease   = ve$ve_disease
+  )
+
   # --- chunked simulation ---
   # Run n_simulations in chunks of chunk_size. Each chunk is completed and
   # its raw summaries discarded before the next chunk starts, so memory
@@ -274,7 +287,7 @@ for (i in seq_along(ve_params_list)) {
   ss_result <- f.aggregate_ss(ss_rows) %>% mutate(scenario = scenario)
   ss_all[[scenario]] <- ss_result
 
-  ve_result <- f.aggregate_ve(pt_rows, super_true_ve)
+  ve_result <- f.aggregate_ve(pt_rows, super_true_ve, analytic_true_ve)
   ve_result <- map(ve_result, ~ mutate(.x, scenario = scenario))
 
   saveRDS(ve_result, here::here("clean data", "scenario ve results",

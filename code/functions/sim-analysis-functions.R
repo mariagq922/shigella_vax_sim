@@ -179,7 +179,7 @@ f.aggregate_ss <- function(ss_list) {
 # f.aggregate_ve()  — final incidence/risk/VE from list of per-sim pt summaries
 # (mirrors f.proc.ve but accepts already-computed person-time rows)
 # ---------------------------------------------------------------
-f.aggregate_ve <- function(pt_list, super_true_ve) {
+f.aggregate_ve <- function(pt_list, super_true_ve, analytic_true_ve) {
 
   # pt_list entries are already aggregated to (sim x country x vax x endpoint)
   # inside within_sim_summarise — just bind them
@@ -271,29 +271,37 @@ f.aggregate_ve <- function(pt_list, super_true_ve) {
       # replicate).
       ve_sim_bias = ve_obs - ve_sim_true
     ) %>%
-    # unsuffixed "true VE": pooled across the four real sites' sims only
-    # (country_id != "ALL"). "ALL" is itself an aggregate of those sites,
-    # so it's excluded from the average here to avoid double-counting/
-    # distorting it — "ALL"'s own ve_obs still gets compared against this
-    # average below. For "All diarrhea" endpoints this is moot: ve_disease
-    # is applied as the same multiplicative factor to every site's
-    # IR_shigella (vax_IR_shigella = IR_shigella * (1 - ve_disease); see
-    # f.param() in 1-parameters.R), so the true VE against any Shigella
-    # diarrhea is identical across sites by construction and
-    # super_true_ve already IS that value everywhere. For MSD endpoints
-    # (score and gems), ve_max is a single scalar too, but works through a
-    # nonlinear/discrete mechanism, so the realized true VE genuinely
-    # differs by site (see calibrate_ve_max() comments in 1-parameters.R)
-    # — hence averaging the simulated true-event VE across the real sites
-    # as the benchmark here.
-    group_by(endpoint) %>%
+    # unsuffixed "true VE": looked up from analytic_true_ve (see
+    # compute_true_ve_by_site() in 1-parameters.R) rather than computed from
+    # simulated trial data — a low-noise, per-site value (score/gems MSD)
+    # or the exact-by-construction super_true_ve (All diarrhea), instead of
+    # the previous simple unweighted average of the four sites' own noisy
+    # simulated true VEs. country_id == "ALL" gets analytic_true_ve's own
+    # IR_shigella-weighted pooled row, matching the same "ALL" convention
+    # used throughout this function. For "All diarrhea" endpoints this is
+    # moot either way: ve_disease is applied as the same multiplicative
+    # factor to every site's IR_shigella (vax_IR_shigella = IR_shigella *
+    # (1 - ve_disease); see f.param() in 1-parameters.R), so the true VE
+    # against any Shigella diarrhea is identical across sites by
+    # construction and super_true_ve already IS that value everywhere. For
+    # MSD endpoints (score and gems), ve_max is a single scalar too, but
+    # works through a nonlinear/discrete mechanism, so the realized true VE
+    # genuinely differs by site (see calibrate_ve_max() comments in
+    # 1-parameters.R) — analytic_true_ve captures that site-specific value
+    # directly from the DGP parameters instead of from noisy simulated
+    # event counts. Endpoint family (score vs. gems vs. plain) is
+    # determined by the "sev1."/"sev2."/no-prefix naming convention set up
+    # in within_sim_summarise() above.
+    left_join(analytic_true_ve, by = "country_id") %>%
     mutate(
-      ve_true = ifelse(grepl("sev", endpoint),
-                       mean(ve_sim_true[country_id != "ALL"]),
-                       as.numeric(super_true_ve)),
+      ve_true = case_when(
+        grepl("^sev1\\.", endpoint) ~ true_ve_score,
+        grepl("^sev2\\.", endpoint) ~ true_ve_gems,
+        TRUE                        ~ as.numeric(super_true_ve)
+      ),
       ve_bias = ve_obs - ve_true
     ) %>%
-    ungroup() %>%
+    select(-true_ve_score, -true_ve_gems) %>%
     # "(site-specific)": each sim's observed VE compared to a FIXED
     # benchmark — the average true VE for THIS site across all its sims —
     # rather than paired per sim as in "(sim)" above. Point estimate ends

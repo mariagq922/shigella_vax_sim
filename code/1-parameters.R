@@ -362,6 +362,89 @@ get_calibrated_ve_max <- function(ve_severity, score_params, gems_coefs,
   get(cache_key, envir = .ve_max_cache, inherits = FALSE)
 }
 
+# ---------------------------------------------------------------
+# Analytic (very-low-noise) true VE against MSD, computed directly from the
+# underlying DGP parameters rather than by simulating a trial-sized sample.
+# Reuses the same score -> shrink -> gemsdef mechanism as calibrate_ve_max()
+# (simulate_score_ve_cell()/simulate_gems_ve_cell()), but:
+#   - run with a much larger n_draws (default 1e6) than the calibration
+#     search uses, since this is a one-time calculation rather than
+#     something re-run at every uniroot() step — no meaningful cost to
+#     making it much more precise
+#   - reported per country AND pooled ("ALL", IR_shigella-weighted across
+#     every country x agegrp cell — relabeled "All Sites" downstream, same
+#     convention as f.aggregate_ve()'s internal country_id), not just an
+#     overall average
+#   - reported separately for score >= 6 and GEMS MSD, not averaged
+#     together the way calibrate_ve_max()'s objective is
+#
+# f.aggregate_ve()'s "True VE (sim)"/"True VE (site-specific)" measures are
+# noisy because their VE ratio is built from actual trial-sized event
+# counts (a few hundred children x 12 months, repeated nsim times) — a
+# small-sample ratio estimate. This function's ratio is instead built from
+# n_draws Monte Carlo draws PER CELL (default 1e6), so its noise floor is
+# roughly sqrt(p(1-p)/1e6) ~= 0.0005 per probability, several orders of
+# magnitude tighter than trial-sized noise. Use this as a clean reference
+# "designed true VE" to sanity-check or replace the noisier simulated
+# benchmarks.
+#
+# Usage (after running f.param() to get the calibrated ve_max):
+#   params <- f.param(ve_infection, ve_disease, ve_severity, ve_ct)
+#   compute_true_ve_by_site(
+#     score_params = params$sev_params$score_params,
+#     gems_coefs   = params$sev_params$gems_params$coefs,
+#     diarrhea_ir  = params$diarrhea_ir,
+#     ve_max       = params$sev_params$ve_max,
+#     ve_disease   = ve_disease
+#   )
+# ---------------------------------------------------------------
+compute_true_ve_by_site <- function(score_params, gems_coefs, diarrhea_ir,
+                                    ve_max, ve_disease, n_draws = 1e6) {
+
+  cells <- score_params %>%
+    left_join(diarrhea_ir, by = c("country_id", "agegrp"))
+
+  cell_probs <- cells %>%
+    rowwise() %>%
+    mutate(
+      score_res     = list(simulate_score_ve_cell(ve_max, mean_score, sd_score, n_draws)),
+      p_unvax_score = score_res$p_unvax,
+      p_vax_score   = score_res$p_vax,
+      gems_res      = list(simulate_gems_ve_cell(ve_max, mean_score, sd_score,
+                                                  gems_coefs, agegrp, country_id, n_draws)),
+      p_unvax_gems  = gems_res$p_unvax,
+      p_vax_gems    = gems_res$p_vax
+    ) %>%
+    ungroup() %>%
+    select(country_id, agegrp, IR_shigella,
+           p_unvax_score, p_vax_score, p_unvax_gems, p_vax_gems)
+
+  # incidence-weighted conditional -> marginal VE, for whatever set of
+  # country x agegrp cells is passed in (a single country's 2 cells for
+  # per-site rows, or all 8 cells for the pooled "All Sites" row)
+  summarise_ve <- function(df) {
+    cond_ve_score <- 1 - weighted.mean(df$p_vax_score, df$IR_shigella) /
+                          weighted.mean(df$p_unvax_score, df$IR_shigella)
+    cond_ve_gems  <- 1 - weighted.mean(df$p_vax_gems, df$IR_shigella) /
+                          weighted.mean(df$p_unvax_gems, df$IR_shigella)
+    tibble(
+      true_ve_score = 1 - (1 - ve_disease) * (1 - cond_ve_score),
+      true_ve_gems  = 1 - (1 - ve_disease) * (1 - cond_ve_gems)
+    )
+  }
+
+  per_site <- cell_probs %>%
+    group_by(country_id) %>%
+    group_modify(~ summarise_ve(.x)) %>%
+    ungroup()
+
+  pooled <- summarise_ve(cell_probs) %>%
+    mutate(country_id = "ALL")
+
+  bind_rows(per_site, pooled) %>%
+    select(country_id, true_ve_score, true_ve_gems)
+}
+
 f.param <- function(ve_infection,
                     ve_disease,
                     ve_severity,
