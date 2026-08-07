@@ -106,7 +106,7 @@ ggplot(obs_ve, aes(x = endpoint, y = mean)) +
   geom_errorbar(aes(ymin = lower, ymax = upper), width = 0.2, linewidth = 0.35) +
   facet_grid(severity ~ country_id) +
   scale_y_continuous(labels = scales::percent_format(scale = 100)) +
-  labs(x = "Endpoint", y = "Observed VE") +
+  labs(x = "", y = "Observed VE") +
   theme_linedraw() +
   theme(legend.position = "bottom",
         axis.text.x = element_text(angle = 90, hjust = 1, vjust = 0.5),
@@ -159,7 +159,7 @@ guide = "none")+
         strip.background = element_rect(fill = "white"),
         strip.text = element_text(color = "black"))
 
-ggsave(here::here("figures","manuscript","Figure3.jpg"),height = 6, width = 7)
+ggsave(here::here("figures","manuscript","Figure4.jpg"),height = 6, width = 7)
 
 ################################################################################
 ########### Calculations for manuscript text ##################################
@@ -256,7 +256,7 @@ ggplot(obs_ve, aes(x = endpoint, y = mean)) +
         strip.background = element_rect(fill = "white", color = "white"),
         strip.text = element_text(color = "black"))
 
-ggsave(here::here("figures","manuscript","Supp_Figure2.jpg"),width = 8, height = 5)
+ggsave(here::here("figures","manuscript","Figure2.jpg"),width = 8, height = 5)
 
 # Figure: VE bias ----
 ggplot(ve_main |>
