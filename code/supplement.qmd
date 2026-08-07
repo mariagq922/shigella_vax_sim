@@ -116,8 +116,8 @@ main.ss.spec.tbl <- make_ss_tbl("Specificity")
 main.ve.tbl <- ve_df %>%
   filter(scenario == "Main") %>%
   filter(measure == "Observed VE" |
-           (measure == "True VE (site-specific)" & grepl("^Endpoint 1:", endpoint))) %>%
-  mutate(endpoint = ifelse(measure == "True VE (site-specific)" & grepl("^Endpoint 1:", endpoint),
+           (measure == "True VE" & grepl("^Endpoint 1:", endpoint))) %>%
+  mutate(endpoint = ifelse(measure == "True VE" & grepl("^Endpoint 1:", endpoint),
                            "AATrue VE", endpoint)) %>%
   mutate(val = ifelse(endpoint == "AATrue VE",
     paste0("\\makecell{", sprintf("%.1f", 100*mean), "\\pct{}}"),
@@ -126,11 +126,11 @@ main.ve.tbl <- ve_df %>%
   distinct() %>% arrange(severity, country_id, endpoint) %>%
   pivot_wider(names_from = "endpoint", values_from = "val",
               names_sep = "|||") |>
-  rename(`Realized True VE` = `AATrue VE`)
+  rename(`True VE` = `AATrue VE`)
 
 # Table 3: VE bias (two-line CI values)
 main.ve.bias.tbl <- ve_df %>%
-  filter(scenario == "Main", measure == "VE Bias (site-specific)") %>%
+  filter(scenario == "Main", measure == "VE Bias") %>%
   mutate(val = ci_val(mean, lower, upper)) %>%
   select(severity, country_id, endpoint, val) %>%
   distinct() %>% arrange(severity, country_id, endpoint) %>%
@@ -156,7 +156,7 @@ ss.spec.tbl <- make_ss_range_tbl("Specificity")
 
 # Table 5: VE bias ranges — severity column, scenario group headers
 ve.bias.tbl <- ve_df %>%
-  filter(measure == "VE Bias (site-specific)", country_id == "All Sites") %>%
+  filter(measure == "VE Bias", country_id == "All Sites") %>%
   group_by(severity, scenario, endpoint) %>%
   mutate(range = paste0(sprintf("%.1f", 100*min(mean)),"%")) %>%
   select(severity, scenario, endpoint, range) %>%
@@ -193,7 +193,6 @@ format_ep <- function(ep_name) {
   ep <- trimws(gsub("  +", " ", gsub("[\n]", " ", ep_name)))
   ep <- sub("(Endpoint [^:]+:) +", "\\1\n", ep)
   ep <- gsub("no ", "no\n", ep)
-  ep <- sub("Realized True VE", "Realized\nTrue VE", ep)   # add this line
   lines <- strsplit(ep, "\n")[[1]]
   paste0("\\makecell{", paste(lines, collapse = "\\tbr{}"), "}")
 }
@@ -374,7 +373,7 @@ make_ep_kable(
     "Supplementary Table 2. True and observed vaccine efficacy (VE) when estimated ",
     "using each endpoint, for Shigella diarrhea of any severity (all diarrhea), ",
     "criteria-based MSD, and score-based MSD"),
-  footnote = paste0("Realized true VE is estimated based on true Shigella diarrhea cases. Observed VE is ",
+  footnote = paste0("Observed VE is ",
     "mean (95% simulation interval). Main vaccine scenario."),
   fontsize = 9
 )
@@ -392,7 +391,7 @@ make_ep_kable(
     "severity (all diarrhea), criteria-based MSD, and score-based MSD when using different trial ",
     "endpoints."),
   footnote = paste0("Bias is measured as the absolute difference between observed and ",
-    "realized true VE. Values are mean (95% simulation interval). Main vaccine scenario."),
+    "true VE. Values are mean (95% simulation interval). Main vaccine scenario."),
   fontsize = 9
 )
 ```

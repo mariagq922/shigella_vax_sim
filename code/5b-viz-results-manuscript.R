@@ -58,7 +58,7 @@ fig2.ss <- ss.df |>
 fig2.ve.bias <- ve_main |> 
   filter(scenario == "Main" & 
     country_id == "All Sites" & 
-    measure == "VE Bias (site-specific)") |>
+    measure == "VE Bias") |>
   mutate(measure = "Bias in observed VE")
 
 fig2.df <- fig2.ss |> 
@@ -97,7 +97,7 @@ ggsave(here::here("figures","manuscript","Figure2.jpg"),width = 6, height = 6)
 # Figure: Site-specific VE ----
 obs_ve <- ve_main |> filter(measure == "Observed VE") |> 
   mutate(endpoint = substr(endpoint,1,10))
-true_ve <- ve_main |> filter(measure == "True VE (site-specific)")
+true_ve <- ve_main |> filter(measure == "True VE")
 
 ggplot(obs_ve, aes(x = endpoint, y = mean)) +
   geom_hline(data = true_ve, aes(yintercept = mean),
@@ -118,7 +118,7 @@ ggsave(here::here("figures","manuscript","Figure3.jpg"),width = 8, height = 5)
 
 # Figure: VE bias vs sample size ----
 bias.sample.total <- ve_main |>
-  filter(measure == "VE Bias (site-specific)", country_id == "All Sites") |>
+  filter(measure == "VE Bias", country_id == "All Sites") |>
   left_join(sample.total.df %>% 
               filter(scenario == "Main") |> 
     select(endpoint,severity,scenario,ntotal_sum_of_sites), 
@@ -239,7 +239,7 @@ ggsave(here::here("figures","manuscript","Supp_Figure1.jpg"),width = 9, height =
 # Figure: Site-specific VE ----
 obs_ve <- ve_main |> filter(measure == "Observed VE") |> 
   mutate(endpoint = substr(endpoint,1,10))
-true_ve <- ve_main |> filter(measure == "True VE (site-specific)")
+true_ve <- ve_main |> filter(measure == "True VE")
 
 ggplot(obs_ve, aes(x = endpoint, y = mean)) +
   geom_hline(data = true_ve, aes(yintercept = mean),
