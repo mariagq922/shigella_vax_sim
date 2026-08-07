@@ -126,7 +126,7 @@ if (run_smoke_test) {
   # to score>=6 "MSD" diarrhea) so these numbers match what the full pipeline
   # would produce for a single simulation.
   smoke_ss <- within_sim_summarise(test_raw, sim_id = 1)$ss %>%
-    filter(country_id == "BG", endpoint %in% c("endpt1", "sev1.endpt1")) %>%
+    filter(country_id == "ALL", endpoint %in% c("endpt1", "sev1.endpt1")) %>%
     mutate(group = ifelse(endpoint == "endpt1", "All Shigella diarrhea", "Shigella MSD (score>=6)"))
 
   print(smoke_ss %>% select(group, TP, FN, TN, FP, sensitivity, specificity))
@@ -136,7 +136,7 @@ if (run_smoke_test) {
 
   message(sprintf(
     paste0(
-      "\nSentence check: using endpoint 1 (no false negatives) in a single simulation for Bangladesh, ",
+      "\nSentence check: using endpoint 1 (no false negatives) in a single simulation, ",
       "there were %s true positives, %s true negatives, and %s false positives for all Shigella diarrhea ",
       "(specificity = %.1f%%), compared to %s true positives, %s true negatives and %s false positives for ",
       "Shigella MSD with severity score >=6 (specificity = %.1f%%)."
