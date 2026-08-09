@@ -73,6 +73,31 @@ ci_val <- function(mn, lo, hi)
   paste0("\\makecell{", sprintf("%.1f", 100*mn), "\\pct{}\\tbr{}(",
          sprintf("%.1f", 100*lo), ", ", sprintf("%.1f", 100*hi), ")}")
 
+# Helper: format a numeric value (proportion, e.g. 0.233) as "23.3%", and for
+# every non-Main scenario append the difference vs. the Main scenario for the
+# same severity/endpoint, e.g. "22.2% (-1.1%)". The Main row itself just shows
+# its value with no parenthetical (nothing to compare it to).
+# Input df must have columns: severity, scenario, endpoint, val
+fmt_val_vs_main <- function(df) {
+  main_vals <- df %>%
+    filter(as.character(scenario) == "Main") %>%
+    select(severity, endpoint, main_val = val)
+
+  df %>%
+    left_join(main_vals, by = c("severity", "endpoint")) %>%
+    mutate(
+      diff  = 100 * (val - main_val),
+      range = if_else(
+        as.character(scenario) == "Main",
+        paste0(sprintf("%.1f", 100 * val), "%"),
+        paste0(sprintf("%.1f", 100 * val), "% (",
+               ifelse(diff >= 0, "+", ""),
+               sprintf("%.1f", diff), "%)")
+      )
+    ) %>%
+    select(-main_val, -diff)
+}
+
 # Helper: assign scenario group and abbreviated label for Tables 4-6
 add_scenario_labels <- function(df) {
   df %>% mutate(
@@ -141,9 +166,9 @@ make_ss_range_tbl <- function(m) {
   ss.df %>%
     filter(measure == m, country_id == "All Sites") %>%
     group_by(severity, scenario, endpoint) %>%
-    mutate(range = paste0(sprintf("%.1f", 100*min(mean)),"%")) %>%
+    summarise(val = min(mean), .groups = "drop") %>%
+    fmt_val_vs_main() %>%
     select(severity, scenario, endpoint, range) %>%
-    distinct() %>%
     add_scenario_labels() %>%
     arrange(severity, scenario_group, scenario, endpoint) %>%
     pivot_wider(names_from = "endpoint", values_from = "range") %>%
@@ -158,9 +183,9 @@ ss.spec.tbl <- make_ss_range_tbl("Specificity")
 ve.bias.tbl <- ve_df %>%
   filter(measure == "VE Bias", country_id == "All Sites") %>%
   group_by(severity, scenario, endpoint) %>%
-  mutate(range = paste0(sprintf("%.1f", 100*min(mean)),"%")) %>%
+  summarise(val = min(mean), .groups = "drop") %>%
+  fmt_val_vs_main() %>%
   select(severity, scenario, endpoint, range) %>%
-  distinct() %>%
   add_scenario_labels() %>%
   arrange(severity, scenario_group, scenario, endpoint) %>%
   pivot_wider(names_from = "endpoint", values_from = "range") %>%
@@ -406,7 +431,7 @@ make_scenario_kable(
     "Supplementary Table 4A. Sensitivity across all sites comparing ",
     "the main vaccine scenario to varying each vaccine effect to higher and lower ",
     "values than those in the main scenario."),
-  footnote = "",
+  footnote = "Each cell shows the sensitivity for a given scenario and endpoint, and in parentheses the absolute difference in sensitivity compared to the Main scenario for that endpoint.",
   fontsize = 9
 )
 ```
@@ -421,7 +446,7 @@ make_scenario_kable(
     "Supplementary Table 4B. Specificity across all sites comparing ",
     "the main vaccine scenario to varying each vaccine effect to higher and lower ",
     "values than those in the main scenario."),
-  footnote = "",
+  footnote = "Each cell shows the specificity for a given scenario and endpoint, and in parentheses the absolute difference in specificity compared to the Main scenario for that endpoint.",
   fontsize = 9
 )
 ```
@@ -436,7 +461,7 @@ make_scenario_kable(
     "Supplementary Table 5. Mean bias in observed VE across all sites, ",
     "comparing the main vaccine scenario to varying each vaccine effect to higher ",
     "and lower values than those in the main scenario."),
-  footnote = "Bias is measured as the absolute difference between observed and true VE.",
+  footnote = "Bias is measured as the absolute difference between observed and true VE. Each cell shows the bias for a given scenario and endpoint, and in parentheses the absolute difference in bias (or in observed VE) compared to the Main scenario for that endpoint.",
   fontsize = 9
 )
 ```
