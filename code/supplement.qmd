@@ -44,8 +44,8 @@ sample.total.df <- readRDS(here::here("clean data", "sample_sizes3_comparison.RD
 datasets <- c("ss.df", "inc_df", "risk_df", "ve_df", "sample.df", "sample.total.df")
 for (d in datasets) {
   temp <- get(d)
-  temp$severity[temp$severity == "MAL-ED Score >=6"] <- "Score-based MSD"
-  temp$severity[temp$severity == "GEMS MSD"] <- "Criteria-based MSD"
+  temp$severity[temp$severity == "MAL-ED Score >=6"] <- "Score-based severe diarrhea"
+  temp$severity[temp$severity == "GEMS MSD"] <- "Criteria-based severe diarrhea"
   if ("endpoint" %in% names(temp))
     temp$endpoint <- gsub("Endpoint Culture", "Endpoint 5", temp$endpoint)
   assign(d, temp)
@@ -58,7 +58,7 @@ dfs <- map(dfs, ~ .x %>%
     levels = c("Main","VE.inf0.0","VE.inf0.2","VE.dis0.3","VE.dis0.5",
                "VE.sev0.0","VE.sev0.3","VE.ct0.0","VE.ct0.2"),
     labels = c("Main","VEinf = 0%","VEinf = 20%","VEdis = 30%","VEdis = 50%",
-               "VEmsd = 40%","VEmsd = 80%",
+               "VEsev = 40%","VEsev = 80%",
                "0% reduction in pathogen quantity",
                "20% reduction in pathogen quantity"))))
 ss.df <- dfs[[1]]; inc_df <- dfs[[2]]; risk_df <- dfs[[3]]
@@ -105,10 +105,10 @@ add_scenario_labels <- function(df) {
       as.character(scenario) == "Main"       ~ "Main",
       grepl("VEinf", as.character(scenario)) ~ "VE against infection",
       grepl("VEdis", as.character(scenario)) ~ "VE against disease",
-      grepl("VEmsd", as.character(scenario)) ~ "Target VE against MSD",
+      grepl("VEsev", as.character(scenario)) ~ "Target VE against severe diarrhea",
       TRUE                                   ~ "Reduction in pathogen quantity"),
       levels = c("Main", "VE against infection", "VE against disease",
-                 "Target VE against MSD", "Reduction in pathogen quantity")),
+                 "Target VE against severe diarrhea", "Reduction in pathogen quantity")),
     # Abbreviated scenario label (group header provides context)
     scenario_short = case_when(
       as.character(scenario) == "Main"        ~ "Main",
@@ -362,8 +362,8 @@ make_ep_kable(
   id_cols = c("severity", "country_id"),
   caption = paste0(
     "Supplementary Table 1A. Sensitivity of each proposed endpoint to distinguish ",
-    "true Shigella diarrhea of any severity (all diarrhea), criteria-based MSD, ",
-    "and score-based MSD."),
+    "true Shigella diarrhea of any severity (all diarrhea), criteria-based severe diarrhea, ",
+    "and score-based severe diarrhea."),
   footnote = paste0("Values are mean (95% simulation interval) across countries for the main ",
     "vaccine scenario."),
   fontsize = 9
@@ -379,8 +379,8 @@ make_ep_kable(
   id_cols = c("severity", "country_id"),
   caption = paste0(
     "Supplementary Table 1B. Specificity of each proposed endpoint to distinguish ",
-    "true Shigella diarrhea of any severity (all diarrhea), criteria-based MSD, ",
-    "and score-based MSD."),
+    "true Shigella diarrhea of any severity (all diarrhea), criteria-based severe diarrhea, ",
+    "and score-based severe diarrhea."),
   footnote = paste0("Values are mean (95% simulation interval) across countries for the main ",
     "vaccine scenario."),
   fontsize = 9
@@ -397,7 +397,7 @@ make_ep_kable(
   caption = paste0(
     "Supplementary Table 2. True and observed vaccine efficacy (VE) when estimated ",
     "using each endpoint, for Shigella diarrhea of any severity (all diarrhea), ",
-    "criteria-based MSD, and score-based MSD"),
+    "criteria-based severe diarrhea, and score-based severe diarrhea"),
   footnote = paste0("Observed VE is ",
     "mean (95% simulation interval). Main vaccine scenario."),
   fontsize = 9
@@ -413,7 +413,7 @@ make_ep_kable(
   id_cols = c("severity", "country_id"),
   caption = paste0(
     "Supplementary Table 3. Bias in observed VE for Shigella diarrhea of any ",
-    "severity (all diarrhea), criteria-based MSD, and score-based MSD when using different trial ",
+    "severity (all diarrhea), criteria-based severe diarrhea, and score-based severe diarrhea when using different trial ",
     "endpoints."),
   footnote = paste0("Bias is measured as the absolute difference between observed and ",
     "true VE. Values are mean (95% simulation interval). Main vaccine scenario."),
@@ -477,7 +477,7 @@ make_scenario_kable(
     "across all sites relative to the smallest trial size within each vaccine ",
     "scenario, to detect an average difference in observed Shigella diarrhea risk ",
     "between vaccine and placebo groups with 80\\% power."),
-  footnote = paste0("Percent difference is calculated as $(n - n_{min}) / ((n + n_{min}) / 2)$, where $n_{min}$ is the smallest sample size across endpoints and disease outcomes (all diarrhea, critera-based MSD, score-based MSD) within each scenario. Trial sizes assume every Shigella diarrhea episode defined by each endpoint is detected."),
+  footnote = paste0("Percent difference is calculated as $(n - n_{min}) / ((n + n_{min}) / 2)$, where $n_{min}$ is the smallest sample size across endpoints and disease outcomes (all diarrhea, critera-based severe diarrhea, score-based severe diarrhea) within each scenario. Trial sizes assume every Shigella diarrhea episode defined by each endpoint is detected."),
   fontsize = 9,
   footnote_escape = FALSE
 )
