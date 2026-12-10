@@ -41,13 +41,41 @@ sample.df <- readRDS(here::here("clean data", "sample_sizes3.RDS"))
 sample.total.df <- readRDS(here::here("clean data", "sample_sizes3_comparison.RDS"))
 
 # ── Label updates ─────────────────────────────────────────────────────────────
+# Endpoint numbering follows the 5b manuscript figures script, with the
+# Ct<30.4 versions of Endpoints 3 and 5 also kept here as 3B and 5B.
+# Names are the labels in the data, values are the labels shown in the tables.
+endpoint_map <- c(
+  "Endpoint Culture:\nCulture positive" =
+    "Endpoint 1:\nCulture positive",
+  "Endpoint 1:\nAny Shigella" =
+    "Endpoint 2:\nAny Shigella",
+  "Endpoint 2A:\nShigella Ct<28.8" =
+    "Endpoint 3:\nShigella Ct<28.8",
+  "Endpoint 2B:\nShigella Ct<30.4" =
+    "Endpoint 3B:\nShigella Ct<30.4",
+  "Endpoint 3:\nAny Shigella +\nno other pathogen" =
+    "Endpoint 4:\nAny Shigella +\nno other pathogen",
+  "Endpoint 4A:\nShigella Ct<28.8 +\nno other pathogen Ct<30" =
+    "Endpoint 5:\nShigella Ct<28.8 +\nno other pathogen Ct<30",
+  "Endpoint 4B:\nShigella Ct<30.4 +\nno other pathogen Ct<30" =
+    "Endpoint 5B:\nShigella Ct<30.4 +\nno other pathogen Ct<30"
+)
+
 datasets <- c("ss.df", "inc_df", "risk_df", "ve_df", "sample.df", "sample.total.df")
 for (d in datasets) {
   temp <- get(d)
   temp$severity[temp$severity == "MAL-ED Score >=6"] <- "Score-based severe diarrhea"
   temp$severity[temp$severity == "GEMS MSD"] <- "Criteria-based severe diarrhea"
-  if ("endpoint" %in% names(temp))
-    temp$endpoint <- gsub("Endpoint Culture", "Endpoint 5", temp$endpoint)
+  if ("endpoint" %in% names(temp)) {
+    temp <- temp %>%
+      mutate(endpoint = factor(as.character(endpoint),
+                               levels = names(endpoint_map),
+                               labels = unname(endpoint_map)))
+    # Fail loudly if a label used in the tables is not covered by the map
+    if (d %in% c("ss.df", "ve_df", "sample.df", "sample.total.df") &&
+        anyNA(temp$endpoint))
+      stop("Unrecognised endpoint label in ", d)
+  }
   assign(d, temp)
 }
 
@@ -141,9 +169,9 @@ main.ss.spec.tbl <- make_ss_tbl("Specificity")
 main.ve.tbl <- ve_df %>%
   filter(scenario == "Main") %>%
   filter(measure == "Observed VE" |
-           (measure == "True VE" & grepl("^Endpoint 1:", endpoint))) %>%
-  mutate(endpoint = ifelse(measure == "True VE" & grepl("^Endpoint 1:", endpoint),
-                           "AATrue VE", endpoint)) %>%
+           (measure == "True VE" & grepl("^Endpoint 2:", endpoint))) %>%
+  mutate(endpoint = ifelse(measure == "True VE",
+                           "AATrue VE", as.character(endpoint))) %>%
   mutate(val = ifelse(endpoint == "AATrue VE",
     paste0("\\makecell{", sprintf("%.1f", 100*mean), "\\pct{}}"),
     ci_val(mean, lower, upper))) %>%
@@ -203,7 +231,7 @@ sample.tbl <- sample.total.df %>%
   select(severity, scenario, endpoint, range) %>%
   distinct() %>%
   add_scenario_labels() %>%
-  arrange(severity, scenario_group, scenario) %>%
+  arrange(severity, scenario_group, scenario, endpoint) %>%
   pivot_wider(names_from = "endpoint", values_from = "range") %>%
   select(severity, scenario_group, scenario_short, everything()) |> 
   ungroup() |> 
