@@ -120,6 +120,26 @@ if (run_smoke_test) {
       max_ct_other        = max(other_ct, na.rm = TRUE)
     ))
 
+  message("\n--- Co-infection summary: other_inf == 1 among Shigella diarrhea cases ---")
+  print(test_raw %>%
+    filter(shigella_diarrhea == 1) %>%
+    summarise(
+      n_shigella_diarrhea  = n(),
+      n_coinfection        = sum(other_inf == 1, na.rm = TRUE),
+      prop_coinfection     = mean(other_inf == 1, na.rm = TRUE)
+    ))
+
+  message("\n--- Co-infection summary by country ---")
+  print(test_raw %>%
+    filter(shigella_diarrhea == 1) %>%
+    group_by(country_id) %>%
+    summarise(
+      n_shigella_diarrhea  = n(),
+      n_coinfection        = sum(other_inf == 1, na.rm = TRUE),
+      prop_coinfection     = mean(other_inf == 1, na.rm = TRUE),
+      .groups = "drop"
+    ))
+
   message("\n--- Sens/spec confusion matrix: all Shigella diarrhea vs. Shigella MSD (score>=6), Bangladesh, endpoint 1 ---")
   # Reuses the exact TP/FN/TN/FP logic from within_sim_summarise()/sens_spec_fun()
   # (endpt1 = any Shigella detected among diarrhea; sev1.endpt1 = same, restricted
