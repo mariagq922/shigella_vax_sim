@@ -26,23 +26,23 @@ for (d in datasets) {
   temp <- get(d)
   
   # Replace the string in the 'severity' column (assuming it's a character vector)
-  temp$severity[temp$severity == "MAL-ED Score >=6"] <- "Score-based MSD"
-  temp$severity[temp$severity == "GEMS MSD"] <- "Criteria-based MSD"
+  temp$severity[temp$severity == "MAL-ED Score >=6"] <- "Score-based severe diarrhea"
+  temp$severity[temp$severity == "GEMS MSD"] <- "Criteria-based severe diarrhea"
   
   temp <- temp |> 
     filter(!(endpoint %in% c("Endpoint 2B:\nShigella Ct<30.4", "Endpoint 4B:\nShigella Ct<30.4 +\nno other pathogen Ct<30"))) |> 
     mutate(endpoint = as.character(endpoint),
            endpoint = factor(endpoint,
-                           levels = c("Endpoint 1:\nAny Shigella",
+                           levels = c("Endpoint Culture:\nCulture positive",
+                                      "Endpoint 1:\nAny Shigella",
                                       "Endpoint 2A:\nShigella Ct<28.8",
                                       "Endpoint 3:\nAny Shigella +\nno other pathogen",
-                                      "Endpoint 4A:\nShigella Ct<28.8 +\nno other pathogen Ct<30",
-                                      "Endpoint Culture:\nCulture positive"),
-                           labels = c("Endpoint 1:\nAny Shigella",
-                                      "Endpoint 2:\nShigella Ct<28.8",
-                                      "Endpoint 3:\nAny Shigella +\nno other pathogen",
-                                      "Endpoint 4:\nShigella Ct<28.8 +\nno other pathogen Ct<30",
-                                      "Endpoint 5:\nCulture positive")))
+                                      "Endpoint 4A:\nShigella Ct<28.8 +\nno other pathogen Ct<30"),
+                           labels = c("Endpoint 1:\nCulture positive",
+                                      "Endpoint 2:\nAny Shigella",
+                                      "Endpoint 3:\nShigella Ct<28.8",
+                                      "Endpoint 4:\nAny Shigella +\nno other pathogen",
+                                      "Endpoint 5:\nShigella Ct<28.8 +\nno other pathogen Ct<30")))
 
   # Assign the modified dataset back to the global environment
   assign(d, temp)
@@ -92,12 +92,18 @@ ggplot(fig2.df,
   guides(color = guide_legend(ncol = 1),
          shape = guide_legend(ncol = 1))
 
-ggsave(here::here("figures","manuscript","Figure2.jpg"),width = 6, height = 6)
+ggsave(here::here("figures","manuscript","Figure2.jpg"),width = 7, height = 6)
 
 # Figure: Site-specific VE ----
 obs_ve <- ve_main |> filter(measure == "Observed VE") |> 
-  mutate(endpoint = substr(endpoint,1,10))
-true_ve <- ve_main |> filter(measure == "True VE")
+  mutate(endpoint = substr(endpoint,1,10)) |> 
+  mutate(severity = factor(as.character(severity),
+                            levels = c("All diarrhea","Criteria-based severe diarrhea","Score-based severe diarrhea"),
+                          labels = c("All diarrhea","Criteria-based\nsevere diarrhea","Score-based\nsevere diarrhea")))
+true_ve <- ve_main |> filter(measure == "True VE") |> 
+  mutate(severity = factor(as.character(severity),
+                            levels = c("All diarrhea","Criteria-based severe diarrhea","Score-based severe diarrhea"),
+                          labels = c("All diarrhea","Criteria-based\nsevere diarrhea","Score-based\nsevere diarrhea")))
 
 ggplot(obs_ve, aes(x = endpoint, y = mean)) +
   geom_hline(data = true_ve, aes(yintercept = mean),
@@ -124,16 +130,16 @@ bias.sample.total <- ve_main |>
     select(endpoint,severity,scenario,ntotal_sum_of_sites), 
             by = c("endpoint","severity","scenario")) |>
   mutate(endpoint = factor(endpoint,
-                           levels = c("Endpoint 1:\nAny Shigella",
-                                      "Endpoint 2:\nShigella Ct<28.8",
-                                      "Endpoint 3:\nAny Shigella +\nno other pathogen",
-                                      "Endpoint 4:\nShigella Ct<28.8 +\nno other pathogen Ct<30",
-                                      "Endpoint 5:\nCulture positive"),
-                           labels = c("Endpoint 1: Any Shigella",
-                                      "Endpoint 2: Shigella Ct<28.8",
-                                      "Endpoint 3: Any Shigella + no other pathogen",
-                                      "Endpoint 4: Shigella Ct<28.8 + no other pathogen Ct<30",
-                                      "Endpoint 5: Culture positive"))) |> 
+                           levels = c("Endpoint 1:\nCulture positive",
+                                      "Endpoint 2:\nAny Shigella",
+                                      "Endpoint 3:\nShigella Ct<28.8",
+                                      "Endpoint 4:\nAny Shigella +\nno other pathogen",
+                                      "Endpoint 5:\nShigella Ct<28.8 +\nno other pathogen Ct<30"),
+                           labels = c("Endpoint 1: Culture positive",
+                                      "Endpoint 2: Any Shigella",
+                                      "Endpoint 3: Shigella Ct<28.8",
+                                      "Endpoint 4: Any Shigella + no other pathogen",
+                                      "Endpoint 5: Shigella Ct<28.8 + no other pathogen Ct<30"))) |> 
 #   group_by(severity) |> 
   mutate(min.sample = min(ntotal_sum_of_sites),
          p.diff.sample = (ntotal_sum_of_sites - min.sample)/((ntotal_sum_of_sites+min.sample)/2))
@@ -164,7 +170,7 @@ ggsave(here::here("figures","manuscript","Figure4.jpg"),height = 6, width = 7)
 ################################################################################
 ########### Calculations for manuscript text ##################################
 ################################################################################
-# Difference in mean sensitivity/specificity between each MSD-type outcome and
+# Difference in mean sensitivity/specificity between each severe type outcome and
 # the corresponding "all diarrhea" outcome, by country and endpoint (Main
 # scenario, matching Figure 2).
 calc_diff <- ss.df |>
@@ -172,44 +178,44 @@ calc_diff <- ss.df |>
   select(country_id, endpoint, severity, measure, mean) |>
   pivot_wider(names_from = severity, values_from = mean) |>
   mutate(
-    `Criteria-based MSD minus All diarrhea`          = `Criteria-based MSD`           - `All diarrhea`,
-    `Score-based MSD minus All diarrhea` = `Score-based MSD` - `All diarrhea`
+    `Criteria-based severe diarrhea minus All diarrhea`          = `Criteria-based severe diarrhea`           - `All diarrhea`,
+    `Score-based severe diarrhea minus All diarrhea` = `Score-based severe diarrhea` - `All diarrhea`
   )
 
 sens_rows <- calc_diff |> filter(str_detect(measure, regex("sens", ignore_case = TRUE)))
 spec_rows <- calc_diff |> filter(str_detect(measure, regex("spec", ignore_case = TRUE)))
 
-message("\nTable 1: Sensitivity, Criteria-based MSD minus All diarrhea (rows = country, cols = endpoint)")
+message("\nTable 1: Sensitivity, Criteria-based severe diarrhea minus All diarrhea (rows = country, cols = endpoint)")
 print(sens_rows |>
-  select(country_id, endpoint, `Criteria-based MSD minus All diarrhea`) |>
+  select(country_id, endpoint, `Criteria-based severe diarrhea minus All diarrhea`) |>
   arrange(endpoint) |> 
   mutate(endpoint = substr(endpoint,1,10),
-         `Criteria-based MSD minus All diarrhea` = 100 * `Criteria-based MSD minus All diarrhea`) |> 
-  pivot_wider(names_from = endpoint, values_from = `Criteria-based MSD minus All diarrhea`))
+         `Criteria-based severe diarrhea minus All diarrhea` = 100 * `Criteria-based severe diarrhea minus All diarrhea`) |> 
+  pivot_wider(names_from = endpoint, values_from = `Criteria-based severe diarrhea minus All diarrhea`))
 
-message("\nTable 2: Sensitivity, Score-based MSD minus All diarrhea (rows = country, cols = endpoint)")
+message("\nTable 2: Sensitivity, Score-based severe diarrhea minus All diarrhea (rows = country, cols = endpoint)")
 print(sens_rows |>
-  select(country_id, endpoint, `Score-based MSD minus All diarrhea`) |>
+  select(country_id, endpoint, `Score-based severe diarrhea minus All diarrhea`) |>
   arrange(endpoint) |> 
   mutate(endpoint = substr(endpoint,1,10),
-         `Score-based MSD minus All diarrhea` = 100 * `Score-based MSD minus All diarrhea`) |> 
-  pivot_wider(names_from = endpoint, values_from = `Score-based MSD minus All diarrhea`))
+         `Score-based severe diarrhea minus All diarrhea` = 100 * `Score-based severe diarrhea minus All diarrhea`) |> 
+  pivot_wider(names_from = endpoint, values_from = `Score-based severe diarrhea minus All diarrhea`))
 
-message("\nTable 3: Specificity, Criteria-based MSD minus All diarrhea (rows = country, cols = endpoint)")
+message("\nTable 3: Specificity, Criteria-based severe diarrhea minus All diarrhea (rows = country, cols = endpoint)")
 print(spec_rows |>
-  select(country_id, endpoint, `Criteria-based MSD minus All diarrhea`) |>
+  select(country_id, endpoint, `Criteria-based severe diarrhea minus All diarrhea`) |>
   arrange(endpoint) |> 
   mutate(endpoint = substr(endpoint,1,10),
-         `Criteria-based MSD minus All diarrhea` = 100 * `Criteria-based MSD minus All diarrhea`) |> 
-  pivot_wider(names_from = endpoint, values_from = `Criteria-based MSD minus All diarrhea`))
+         `Criteria-based severe diarrhea minus All diarrhea` = 100 * `Criteria-based severe diarrhea minus All diarrhea`) |> 
+  pivot_wider(names_from = endpoint, values_from = `Criteria-based severe diarrhea minus All diarrhea`))
 
-message("\nTable 4: Specificity, Score-based MSD minus All diarrhea (rows = country, cols = endpoint)")
+message("\nTable 4: Specificity, Score-based severe diarrhea minus All diarrhea (rows = country, cols = endpoint)")
 print(spec_rows |>
-  select(country_id, endpoint, `Score-based MSD minus All diarrhea`) |>
+  select(country_id, endpoint, `Score-based severe diarrhea minus All diarrhea`) |>
   arrange(endpoint) |> 
   mutate(endpoint = substr(endpoint,1,10),
-         `Score-based MSD minus All diarrhea` = 100 * `Score-based MSD minus All diarrhea`) |> 
-  pivot_wider(names_from = endpoint, values_from = `Score-based MSD minus All diarrhea`))
+         `Score-based severe diarrhea minus All diarrhea` = 100 * `Score-based severe diarrhea minus All diarrhea`) |> 
+  pivot_wider(names_from = endpoint, values_from = `Score-based severe diarrhea minus All diarrhea`))
 
 # Supplementary Figures #######################################################
 
@@ -236,28 +242,6 @@ ggplot(ss.df |>
 
 ggsave(here::here("figures","manuscript","Supp_Figure1.jpg"),width = 9, height = 6)
 
-# Figure: Site-specific VE ----
-obs_ve <- ve_main |> filter(measure == "Observed VE") |> 
-  mutate(endpoint = substr(endpoint,1,10))
-true_ve <- ve_main |> filter(measure == "True VE")
-
-ggplot(obs_ve, aes(x = endpoint, y = mean)) +
-  geom_hline(data = true_ve, aes(yintercept = mean),
-             linetype = "dashed", color = "grey40", linewidth = 0.4) +
-  geom_point(size = 1.5) +
-  geom_errorbar(aes(ymin = lower, ymax = upper), width = 0.2, linewidth = 0.35) +
-  facet_grid(severity ~ country_id) +
-  scale_y_continuous(labels = scales::percent_format(scale = 100)) +
-  labs(x = "Endpoint", y = "Observed VE") +
-  theme_linedraw() +
-  theme(legend.position = "bottom",
-        axis.text.x = element_text(angle = 90, hjust = 1, vjust = 0.5),
-        strip.placement = "outside",
-        strip.background = element_rect(fill = "white", color = "white"),
-        strip.text = element_text(color = "black"))
-
-ggsave(here::here("figures","manuscript","Figure2.jpg"),width = 8, height = 5)
-
 # Figure: VE bias ----
 ggplot(ve_main |>
          filter(measure == "VE Bias"), 
@@ -282,7 +266,7 @@ ggplot(ve_main |>
         strip.text = element_text(color = "black")) +
   guides(color = "none") # Hide the legend for color
 
-ggsave(here::here("figures","manuscript","Supp_Figure3.jpg"),width = 9, height = 3.5)
+ggsave(here::here("figures","manuscript","Supp_Figure2.jpg"),width = 9, height = 3.5)
 
 # Figure: VE bias vs sample size ----
 bias.sample <- ve_main |>
@@ -291,16 +275,16 @@ bias.sample <- ve_main |>
               filter(scenario == "Main"), 
             by = c("country_id","endpoint","severity","scenario")) |>
   mutate(endpoint = factor(endpoint,
-                           levels = c("Endpoint 1:\nAny Shigella",
-                                      "Endpoint 2:\nShigella Ct<28.8",
-                                      "Endpoint 3:\nAny Shigella +\nno other pathogen",
-                                      "Endpoint 4:\nShigella Ct<28.8 +\nno other pathogen Ct<30",
-                                      "Endpoint 5:\nCulture positive"),
-                           labels = c("Endpoint 1: Any Shigella",
-                                      "Endpoint 2: Shigella Ct<28.8",
-                                      "Endpoint 3: Any Shigella + no other pathogen",
-                                      "Endpoint 4: Shigella Ct<28.8 + no other pathogen Ct<30",
-                                      "Endpoint 5: Culture positive"))) |> 
+                           levels = c("Endpoint 1:\nCulture positive",
+                                      "Endpoint 2:\nAny Shigella",
+                                      "Endpoint 3:\nShigella Ct<28.8",
+                                      "Endpoint 4:\nAny Shigella +\nno other pathogen",
+                                      "Endpoint 5:\nShigella Ct<28.8 +\nno other pathogen Ct<30"),
+                           labels = c("Endpoint 1: Culture positive",
+                                      "Endpoint 2: Any Shigella",
+                                      "Endpoint 3: Shigella Ct<28.8",
+                                      "Endpoint 4: Any Shigella + no other pathogen",
+                                      "Endpoint 5: Shigella Ct<28.8 + no other pathogen Ct<30"))) |> 
 #   group_by(severity) |> 
   mutate(min.sample = min(ntotal),
          p.diff.sample = (ntotal - min.sample)/((ntotal+min.sample)/2))
@@ -333,26 +317,26 @@ guide = "none")+
         strip.background = element_rect(fill = "white"),
         strip.text = element_text(color = "black"))
 
-ggsave(here::here("figures","manuscript","Supp_Figure4.jpg"),height = 6, width = 7)
+ggsave(here::here("figures","manuscript","Supp_Figure3.jpg"),height = 6, width = 7)
 
 
 # Figure for TAG: sens, spec, VE bias ----
 fig1.tag.ss <- ss.df |>
-  filter(scenario == "Main" & country_id == "All Sites" & severity != "Score-based MSD")
+  filter(scenario == "Main" & country_id == "All Sites" & severity != "Score-based severe diarrhea")
 
 fig1.tag.ve.bias <- ve_main |> 
   filter(scenario == "Main" & 
     country_id == "All Sites" & 
     measure == "VE Bias" &
-    severity != "Score-based MSD") |>
+    severity != "Score-based severe diarrhea") |>
   mutate(measure = "Bias in observed VE")
 
 fig1.tag.df <- fig1.tag.ss |> 
   add_row(fig1.tag.ve.bias) |> 
   mutate(measure = factor(measure, levels = c("Sensitivity",
 "Specificity","Bias in observed VE")),
-          severity = factor(as.character(severity), levels = c("All diarrhea", "Criteria-based MSD"),
-        labels = c("All diarrhea","MSD")))
+          severity = factor(as.character(severity), levels = c("All diarrhea", "Criteria-based severe diarrhea"),
+        labels = c("All diarrhea","Severe diarrhea")))
 
 ggplot(fig1.tag.df,
        aes(x = endpoint, y = mean, color = severity)) +
@@ -384,13 +368,13 @@ ggsave(here::here("figures","Shigella TAG","sens_spec_ve_bias.jpg"),width = 5.5,
 
 # Figure for TAG: site-specific sens, spec, VE bias ----
 fig2.tag.ss <- ss.df |>
-  filter(scenario == "Main" & country_id != "All Sites" & severity == "Criteria-based MSD")
+  filter(scenario == "Main" & country_id != "All Sites" & severity == "Criteria-based severe diarrhea")
 
 fig2.tag.ve.bias <- ve_main |> 
   filter(scenario == "Main" & 
     country_id != "All Sites" & 
     measure == "VE Bias" &
-    severity == "Criteria-based MSD") |>
+    severity == "Criteria-based severe diarrhea") |>
   mutate(measure = "Bias in observed VE")
 
 fig2.tag.df <- fig2.tag.ss |> 
@@ -428,27 +412,27 @@ ggsave(here::here("figures","Shigella TAG","site_sens_spec_ve_bias.jpg"),width =
 
 # Figure for TAG: VE bias vs sample size ----
 bias.sample.total <- ve_main |>
-  filter(measure == "VE Bias", country_id == "All Sites", severity != "Score-based MSD") |>
+  filter(measure == "VE Bias", country_id == "All Sites", severity != "Score-based severe diarrhea") |>
   left_join(sample.total.df %>% 
-              filter(scenario == "Main", severity != "Score-based MSD") |> 
+              filter(scenario == "Main", severity != "Score-based severe diarrhea") |> 
     select(endpoint,severity,scenario,ntotal_sum_of_sites), 
             by = c("endpoint","severity","scenario")) |>
   mutate(endpoint = factor(endpoint,
-                           levels = c("Endpoint 1:\nAny Shigella",
-                                      "Endpoint 2:\nShigella Ct<28.8",
-                                      "Endpoint 3:\nAny Shigella +\nno other pathogen",
-                                      "Endpoint 4:\nShigella Ct<28.8 +\nno other pathogen Ct<30",
-                                      "Endpoint 5:\nCulture positive"),
-                           labels = c("Endpoint 1: Any Shigella",
-                                      "Endpoint 2: Shigella Ct<28.8",
-                                      "Endpoint 3: Any Shigella + no other pathogen",
-                                      "Endpoint 4: Shigella Ct<28.8 + no other pathogen Ct<30",
-                                      "Endpoint 5: Culture positive"))) |> 
+                           levels = c("Endpoint 1:\nCulture positive",
+                                      "Endpoint 2:\nAny Shigella",
+                                      "Endpoint 3:\nShigella Ct<28.8",
+                                      "Endpoint 4:\nAny Shigella +\nno other pathogen",
+                                      "Endpoint 5:\nShigella Ct<28.8 +\nno other pathogen Ct<30"),
+                           labels = c("Endpoint 1: Culture positive",
+                                      "Endpoint 2: Any Shigella",
+                                      "Endpoint 3: Shigella Ct<28.8",
+                                      "Endpoint 4: Any Shigella + no other pathogen",
+                                      "Endpoint 5: Shigella Ct<28.8 + no other pathogen Ct<30"))) |> 
 #   group_by(severity) |> 
   mutate(min.sample = min(ntotal_sum_of_sites),
          p.diff.sample = (ntotal_sum_of_sites - min.sample)/((ntotal_sum_of_sites+min.sample)/2),
-        severity = factor(as.character(severity), levels = c("All diarrhea", "Criteria-based MSD"),
-        labels = c("All diarrhea","MSD")))
+        severity = factor(as.character(severity), levels = c("All diarrhea", "Criteria-based severe diarrhea"),
+        labels = c("All diarrhea","Severe diarrhea")))
 
 ggplot(data = bias.sample.total, aes(x = p.diff.sample,y = mean, color = endpoint))+
   geom_hline(yintercept = 0, linetype = "dashed", color = "grey", size = 0.8) +
