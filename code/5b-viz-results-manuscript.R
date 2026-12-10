@@ -219,15 +219,35 @@ print(spec_rows |>
 
 # Supplementary Figures #######################################################
 
-# Figure: Sensitivity and specificity ----
-ggplot(ss.df |>
-         filter(scenario == "Main"),
+# Figure: Site-specific sensitivity, specificity, and VE bias ----
+suppfig1.ss <- ss.df |>
+  filter(scenario == "Main" & country_id != "All Sites")
+
+suppfig1.ve.bias <- ve_main |> 
+  filter(scenario == "Main" & 
+    country_id != "All Sites" & 
+    measure == "VE Bias") |>
+  mutate(measure = "Bias in observed VE")
+
+suppfig1.df <- suppfig1.ss |> 
+  add_row(suppfig1.ve.bias) |> 
+  mutate(measure = factor(measure, levels = c("Sensitivity",
+"Specificity","Bias in observed VE")))
+
+ggplot(suppfig1.df,
        aes(x = country_id, y = mean, color = country_id, shape = severity)) +
   geom_point(position = position_dodge(width = 0.5), size = 1.5) +  
   geom_errorbar(aes(ymin = lower, ymax = upper), 
                 position = position_dodge(width = 0.5), width = 0.2) + 
+  geom_hline(data = filter(suppfig1.df, measure == "Bias in observed VE"),
+             aes(yintercept = 0), linetype = "dashed", color = "grey40", 
+             inherit.aes = FALSE) +
+  geom_blank(data = data.frame(measure = factor("Sensitivity", 
+                                               levels = levels(suppfig1.df$measure)),
+                              mean = c(0, 1)),
+           aes(y = mean), inherit.aes = FALSE) +
   facet_grid(measure ~ endpoint, scales = "free", switch = "y") +  
-  labs(x = "Country", y = NULL, 
+  labs(x = "", y = NULL, 
        shape = "Severity", color = "Country") +
   scale_y_continuous(labels = percent_format(scale = 100)) + 
   scale_color_brewer(palette = "Dark2") +  
@@ -237,36 +257,10 @@ ggplot(ss.df |>
         strip.placement = "outside",
         strip.background = element_rect(fill = "white", color = "white"),
         strip.text = element_text(color = "black")) +
-  guides(color = guide_legend(ncol = 1),
+  guides(color = "none",
          shape = guide_legend(ncol = 1))
 
-ggsave(here::here("figures","manuscript","Supp_Figure1.jpg"),width = 9, height = 6)
-
-# Figure: VE bias ----
-ggplot(ve_main |>
-         filter(measure == "VE Bias"), 
-       aes(x = country_id, y = mean, color = country_id, shape = severity)) +
-  geom_hline(yintercept = 0, linetype = "dashed", color = "grey", size = 0.8) +
-  geom_point(position = position_dodge(width = 0.5), size = 1.5) +  
-  geom_errorbar(aes(ymin = lower, ymax = upper), 
-                position = position_dodge(width = 0.5), width = 0.2,
-                linewidth = 0.35) + 
-  facet_grid(. ~ endpoint) +  
-  scale_y_continuous(labels = scales::percent_format(scale = 100), 
-                     # limits = c(-1, 1),
-                     breaks = seq(-0.5,0.5,by = 0.1)) + 
-  labs(x = "Country", y = "Bias in observed VE",
-       shape = NULL) +
-  scale_color_brewer(palette = "Dark2") +  
-  theme_linedraw() + 
-  theme(legend.position = "bottom",
-        axis.text.x = element_text(angle = 45, hjust = 1),
-        strip.placement = "outside",
-        strip.background = element_rect(fill = "white", color = "white"),
-        strip.text = element_text(color = "black")) +
-  guides(color = "none") # Hide the legend for color
-
-ggsave(here::here("figures","manuscript","Supp_Figure2.jpg"),width = 9, height = 3.5)
+ggsave(here::here("figures","manuscript","Supp_Figure1.jpg"),width = 8.3, height = 6.5)
 
 # Figure: VE bias vs sample size ----
 bias.sample <- ve_main |>
@@ -317,7 +311,7 @@ guide = "none")+
         strip.background = element_rect(fill = "white"),
         strip.text = element_text(color = "black"))
 
-ggsave(here::here("figures","manuscript","Supp_Figure3.jpg"),height = 6, width = 7)
+ggsave(here::here("figures","manuscript","Supp_Figure2.jpg"),height = 6, width = 7)
 
 
 # Figure for TAG: sens, spec, VE bias ----
