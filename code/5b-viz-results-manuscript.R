@@ -334,3 +334,141 @@ guide = "none")+
         strip.text = element_text(color = "black"))
 
 ggsave(here::here("figures","manuscript","Supp_Figure4.jpg"),height = 6, width = 7)
+
+
+# Figure for TAG: sens, spec, VE bias ----
+fig1.tag.ss <- ss.df |>
+  filter(scenario == "Main" & country_id == "All Sites" & severity != "Score-based MSD")
+
+fig1.tag.ve.bias <- ve_main |> 
+  filter(scenario == "Main" & 
+    country_id == "All Sites" & 
+    measure == "VE Bias" &
+    severity != "Score-based MSD") |>
+  mutate(measure = "Bias in observed VE")
+
+fig1.tag.df <- fig1.tag.ss |> 
+  add_row(fig1.tag.ve.bias) |> 
+  mutate(measure = factor(measure, levels = c("Sensitivity",
+"Specificity","Bias in observed VE")),
+          severity = factor(as.character(severity), levels = c("All diarrhea", "Criteria-based MSD"),
+        labels = c("All diarrhea","MSD")))
+
+ggplot(fig1.tag.df,
+       aes(x = endpoint, y = mean, color = severity)) +
+  geom_point(position = position_dodge(width = 0.5), size = 1.5) +  
+  geom_errorbar(aes(ymin = lower, ymax = upper), 
+                position = position_dodge(width = 0.5), width = 0.2) + 
+  geom_hline(data = filter(fig1.tag.df, measure == "Bias in observed VE"),
+             aes(yintercept = 0), linetype = "dashed", color = "grey40", 
+             inherit.aes = FALSE) +
+  geom_blank(data = data.frame(measure = factor("Sensitivity", 
+                                               levels = levels(fig1.tag.df$measure)),
+                              mean = c(0, 1)),
+           aes(y = mean), inherit.aes = FALSE) +
+  facet_grid(measure ~ ., scales = "free", switch = "y") +  
+  labs(x = "", y = NULL, 
+       color = "Severity") +
+  scale_y_continuous(labels = percent_format(scale = 100)) + 
+  scale_color_brewer(palette = "Dark2") +  
+  theme_linedraw() + 
+  theme(legend.position = "right",
+        axis.text.x = element_text(angle = 45, hjust = 1),
+        strip.placement = "outside",
+        strip.background = element_rect(fill = "white", color = "white"),
+        strip.text = element_text(color = "black")) +
+  guides(color = guide_legend(ncol = 1),
+         shape = guide_legend(ncol = 1))
+
+ggsave(here::here("figures","Shigella TAG","sens_spec_ve_bias.jpg"),width = 5.5, height = 6)
+
+# Figure for TAG: site-specific sens, spec, VE bias ----
+fig2.tag.ss <- ss.df |>
+  filter(scenario == "Main" & country_id != "All Sites" & severity == "Criteria-based MSD")
+
+fig2.tag.ve.bias <- ve_main |> 
+  filter(scenario == "Main" & 
+    country_id != "All Sites" & 
+    measure == "VE Bias" &
+    severity == "Criteria-based MSD") |>
+  mutate(measure = "Bias in observed VE")
+
+fig2.tag.df <- fig2.tag.ss |> 
+  add_row(fig2.tag.ve.bias) |> 
+  mutate(measure = factor(as.character(measure), levels = c("Sensitivity",
+"Specificity","Bias in observed VE")))
+
+ggplot(fig2.tag.df,
+       aes(x = endpoint, y = mean, color = country_id)) +
+  geom_point(position = position_dodge(width = 0.5), size = 1.5) +  
+  geom_errorbar(aes(ymin = lower, ymax = upper), 
+                position = position_dodge(width = 0.5), width = 0.2) + 
+  geom_hline(data = filter(fig2.tag.df, measure == "Bias in observed VE"),
+             aes(yintercept = 0), linetype = "dashed", color = "grey40", 
+             inherit.aes = FALSE) +
+  geom_blank(data = data.frame(measure = factor("Sensitivity", 
+                                               levels = levels(fig2.tag.df$measure)),
+                              mean = c(0, 1)),
+           aes(y = mean), inherit.aes = FALSE) +
+  facet_grid(measure ~ ., scales = "free", switch = "y") +  
+  labs(x = "", y = NULL, 
+       color = "Severity") +
+  scale_y_continuous(labels = percent_format(scale = 100)) + 
+  scale_color_brewer(palette = "Dark2") +  
+  theme_linedraw() + 
+  theme(legend.position = "right",
+        axis.text.x = element_text(angle = 45, hjust = 1),
+        strip.placement = "outside",
+        strip.background = element_rect(fill = "white", color = "white"),
+        strip.text = element_text(color = "black")) +
+  guides(color = guide_legend(ncol = 1),
+         shape = guide_legend(ncol = 1))
+
+ggsave(here::here("figures","Shigella TAG","site_sens_spec_ve_bias.jpg"),width = 5.5, height = 6)
+
+# Figure for TAG: VE bias vs sample size ----
+bias.sample.total <- ve_main |>
+  filter(measure == "VE Bias", country_id == "All Sites", severity != "Score-based MSD") |>
+  left_join(sample.total.df %>% 
+              filter(scenario == "Main", severity != "Score-based MSD") |> 
+    select(endpoint,severity,scenario,ntotal_sum_of_sites), 
+            by = c("endpoint","severity","scenario")) |>
+  mutate(endpoint = factor(endpoint,
+                           levels = c("Endpoint 1:\nAny Shigella",
+                                      "Endpoint 2:\nShigella Ct<28.8",
+                                      "Endpoint 3:\nAny Shigella +\nno other pathogen",
+                                      "Endpoint 4:\nShigella Ct<28.8 +\nno other pathogen Ct<30",
+                                      "Endpoint 5:\nCulture positive"),
+                           labels = c("Endpoint 1: Any Shigella",
+                                      "Endpoint 2: Shigella Ct<28.8",
+                                      "Endpoint 3: Any Shigella + no other pathogen",
+                                      "Endpoint 4: Shigella Ct<28.8 + no other pathogen Ct<30",
+                                      "Endpoint 5: Culture positive"))) |> 
+#   group_by(severity) |> 
+  mutate(min.sample = min(ntotal_sum_of_sites),
+         p.diff.sample = (ntotal_sum_of_sites - min.sample)/((ntotal_sum_of_sites+min.sample)/2),
+        severity = factor(as.character(severity), levels = c("All diarrhea", "Criteria-based MSD"),
+        labels = c("All diarrhea","MSD")))
+
+ggplot(data = bias.sample.total, aes(x = p.diff.sample,y = mean, color = endpoint))+
+  geom_hline(yintercept = 0, linetype = "dashed", color = "grey", size = 0.8) +
+  geom_point(alpha = 0.8)+
+  geom_errorbar(aes(ymin = lower, ymax = upper), 
+                width = 0.05,
+                linewidth = 0.35, alpha = 0.8) + 
+  facet_wrap(vars(severity),ncol = 1)+
+  theme_linedraw() +  
+  labs(x = "Percent Difference in Sample size", y = "Bias in observed VE", 
+       color = "Endpoint") +
+  scale_y_continuous(labels = percent_format(scale = 100)) + 
+  scale_x_continuous(labels = scales::percent) +
+#   ggokabeito::scale_color_okabe_ito() +
+  scale_color_manual(values = c("#E69F00", "#56B4E9", "#009E73", "#D55E00", "#CC79A7"))+
+  scale_fill_manual(values = c("#E69F00", "#56B4E9", "#009E73", "#D55E00", "#CC79A7"),
+guide = "none")+
+  theme_linedraw() + 
+  theme(legend.position = "right",
+        strip.background = element_rect(fill = "white"),
+        strip.text = element_text(color = "black"))
+
+ggsave(here::here("figures","Shigella TAG","ve_bias_vs_sample_size.jpg"),height = 5, width = 7)
