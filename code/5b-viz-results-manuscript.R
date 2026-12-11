@@ -68,9 +68,9 @@ fig2.df <- fig2.ss |>
 
 ggplot(fig2.df,
        aes(x = endpoint, y = mean, color = severity)) +
-  geom_point(position = position_dodge(width = 0.5), size = 1.5) +  
+  geom_point(position = position_dodge(width = 0.5), size = 1) +  
   geom_errorbar(aes(ymin = lower, ymax = upper), 
-                position = position_dodge(width = 0.5), width = 0.2) + 
+                position = position_dodge(width = 0.5), width = 0.3) + 
   geom_hline(data = filter(fig2.df, measure == "Bias in observed VE"),
              aes(yintercept = 0), linetype = "dashed", color = "grey40", 
              inherit.aes = FALSE) +
