@@ -568,10 +568,10 @@ make_scenario_kable(
 # Writes one figure page: caption, image saved by the 5b script, footnote.
 # The caption is also added to the Table of Contents (the list of tables).
 # Caption and footnote are raw LaTeX, so write percent signs as \\%.
-supp_figure <- function(file, caption, footnote) {
-  path <- here::here("figures", "manuscript", file)
+supp_figure <- function(file, caption, footnote, dir = "manuscript") {
+  path <- here::here("figures", dir, file)
   if (!file.exists(path))
-    stop("Figure not found: ", path, ". Run the 5b script first.")
+    stop("Figure not found: ", path, ". Run the script that saves it first.")
   knitr::asis_output(paste0(
     "\n```{=latex}\n",
     "\\clearpage\n",
@@ -616,5 +616,17 @@ supp_figure(
     "Percent difference is estimated as the difference divided by the average of ",
     "each sample size and the smallest sample size. Shaded area is the area between ",
     "points for all sites for each endpoint.")
+)
+```
+
+```{r supp-fig3}
+#| echo: false
+supp_figure(
+  file    = "shigella_quantity_by_severity_arm_country.jpg",
+  dir     = "",
+  caption = paste0(
+    "Supplementary Figure 3. Distribution of Ct values for true Shigella cases ",
+    "by severity, vaccination status, and country in a sample simulation."),
+  footnote = "Vertical dashed lines represent median Ct value."
 )
 ```
