@@ -17,7 +17,20 @@ format:
         \usepackage{tocloft}
         \usepackage{threeparttable}
         \usepackage{tikz}
+        \usepackage{graphicx}
+        \usepackage{multicol}
+        \usepackage{fancyhdr}
+        % Page numbers in the bottom right. "plain" is redefined too because
+        % the title page uses it.
+        \fancyhf{}
+        \fancyfoot[R]{\thepage}
+        \renewcommand{\headrulewidth}{0pt}
+        \fancypagestyle{plain}{\fancyhf{}\fancyfoot[R]{\thepage}\renewcommand{\headrulewidth}{0pt}}
+        \pagestyle{fancy}
+        \usepackage[hang,flushmargin]{footmisc}
+        \renewcommand{\footnotesize}{\fontsize{8}{9.5}\selectfont}
         \captionsetup[table]{labelformat=empty, skip=6pt}
+        \captionsetup[figure]{labelformat=empty, skip=6pt}
         \setlength{\cfttabindent}{0pt}
         \setlength{\cfttabnumwidth}{0pt}
         \renewcommand{\listtablename}{Table of Contents}
@@ -380,6 +393,39 @@ make_scenario_kable <- function(df, caption, footnote, fontsize = 9,
 \clearpage
 
 ```{=latex}
+\begingroup
+\addcontentsline{lot}{table}{Supplementary Methods: Estimating simulation parameters from the Malnutrition and Enteric Disease (MAL-ED) birth cohort study}
+\noindent{\large\textbf{Supplementary Methods: Estimating simulation parameters from the Malnutrition and Enteric Disease (MAL-ED) birth cohort study}}
+\vspace{6pt}
+
+\setlength{\columnsep}{0.8cm}
+\begin{multicols*}{2}
+\raggedright
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{6pt}
+
+To parametrize the incidence of true vaccine preventable \textit{Shigella} diarrhea in MAL-ED, we used previously developed attribution methodology that considers both pathogen quantity at the time of diarrhea as well as changes in pathogen quantity relative to the prior non-diarrheal specimen.\textsuperscript{1} This allowed us to distinguish diarrhea attributable to \textit{Shigella}, which we refer to as \textit{Shigella} diarrhea, from diarrhea where \textit{Shigella} was not attributable, which we refer to as other diarrhea. We also characterized \textit{Shigella} subclinical infections as any \textit{Shigella} detections that were not \textit{Shigella} diarrhea, regardless of whether they occurred during diarrhea due to another cause or not.
+
+We used two Poisson regression models to estimate incidence rates of \textit{Shigella} diarrhea and other diarrhea with predictors for site and age group (0-5 months, 6-11 months, 12-17 months, 18-23 months). To estimate the frequency of subclinical infections, we used logistic regression models to estimate the probability of detecting \textit{Shigella} each month by site and age group, considering whether \textit{Shigella} diarrhea occurred the prior month given that prolonged post-diarrheal shedding is common.\textsuperscript{2} Similarly, we estimated the probability of detecting at least one other pathogen each month by site, age group, and whether other diarrhea occurred that month. We restricted this to the most common diarrhea-causing pathogens: adenovirus (40 \& 41), astrovirus, \textit{Campylobacter jejuni or C coli}, \textit{Cryptosporidium}, ST enterotoxigenic \textit{E. coli} (ST ETEC), norovirus GII, rotavirus, sapovirus, and typical enteropathogenic \textit{E. coli} (typical EPEC).\textsuperscript{3,4}
+
+For \textit{Shigella} and other diarrhea episodes, we used linear mixed models to estimate the mean and standard deviation of the severity score by age group with a random effect for site. We then used logistic regression models with predictors for site, age group, and severity score to estimate the probability that a diarrhea episode met the criteria-based severity definition, separately for \textit{Shigella} and other diarrhea.
+
+For all \textit{Shigella} infections, including diarrhea and subclinical, we converted Ct values to pathogen quantity (quantity = $(35 - \mathrm{Ct})/3.322$). We then modeled quantity using a Gamma generalized linear model with a log link, with fixed effects for site, age group, and a three-level severity category (subclinical detection, mild diarrhea, or severe diarrhea [score- or criteria-based]); the Gamma dispersion parameter was assumed constant across strata. The same model structure was used to estimate pathogen quantity for non-\textit{Shigella} pathogens. For \textit{Shigella} infections, we additionally modeled culture positivity using a logistic regression model, with predictors for site, age group, Ct value, and whether the specimen was from \textit{Shigella}-attributable diarrhea or a \textit{Shigella} subclinical infection.
+\par\vspace{4pt}\noindent\textbf{References}\par\footnotesize\setlength{\parskip}{3pt}
+\par\noindent\hangindent=1em\hspace{0pt}1.~Garcia Quesada M, Platts-Mills JA, Liu J, Houpt ER, Rogawski McQuade ET. Leveraging Data From a Longitudinal Birth Cohort to Improve Attribution of Diarrhea Etiology Among Children in Low-Resource Settings. J Infect Dis. 2025 Jun 15;231(6):1445--54. doi:10.1093/infdis/jiae389
+
+\par\noindent\hangindent=1em\hspace{0pt}2.~McMurry TL, McQuade ETR, Liu J, Kang G, Kosek MN, Lima AAM, et al. Duration of Postdiarrheal Enteric Pathogen Carriage in Young Children in Low-resource Settings. Clin Infect Dis. 2021 Jun 1;72(11):e806--14. doi:10.1093/cid/ciaa1528
+
+\par\noindent\hangindent=1em\hspace{0pt}3.~Platts-Mills JA, Liu J, Rogawski ET, Kabir F, Lertsethtakarn P, Siguas M, et al. Use of quantitative molecular diagnostic methods to assess the aetiology, burden, and clinical characteristics of diarrhoea in children in low-resource settings: a reanalysis of the MAL-ED cohort study. Lancet Glob Health. 2018 Dec;6(12):e1309--18. doi:10.1016/S2214-109X(18)30349-8
+
+\par\noindent\hangindent=1em\hspace{0pt}4.~Liu J, Platts-Mills JA, Juma J, Kabir F, Nkeze J, Okoi C, et al. Use of quantitative molecular diagnostic methods to identify causes of diarrhoea in children: a reanalysis of the GEMS case-control study. The Lancet. 2016 Sep 24;388(10051):1291--301. doi:10.1016/S0140-6736(16)31529-X
+\end{multicols*}
+\endgroup
+```
+
+\clearpage
+
+```{=latex}
 \setlength{\tabcolsep}{4pt}
 ```
 
@@ -451,6 +497,11 @@ make_ep_kable(
 
 \newpage
 
+```{=latex}
+% Tighter rows so the long scenario tables (4A-6) and footnotes fit on one page
+\renewcommand{\arraystretch}{0.85}
+```
+
 ```{r tbl4a}
 #| echo: false
 make_scenario_kable(
@@ -508,5 +559,62 @@ make_scenario_kable(
   footnote = paste0("Percent difference is calculated as $(n - n_{min}) / ((n + n_{min}) / 2)$, where $n_{min}$ is the smallest sample size across endpoints and disease outcomes (all diarrhea, critera-based severe diarrhea, score-based severe diarrhea) within each scenario. Trial sizes assume every Shigella diarrhea episode defined by each endpoint is detected."),
   fontsize = 9,
   footnote_escape = FALSE
+)
+```
+
+```{r supp-figure-helper}
+#| include: false
+
+# Writes one figure page: caption, image saved by the 5b script, footnote.
+# The caption is also added to the Table of Contents (the list of tables).
+# Caption and footnote are raw LaTeX, so write percent signs as \\%.
+supp_figure <- function(file, caption, footnote) {
+  path <- here::here("figures", "manuscript", file)
+  if (!file.exists(path))
+    stop("Figure not found: ", path, ". Run the 5b script first.")
+  knitr::asis_output(paste0(
+    "\n```{=latex}\n",
+    "\\clearpage\n",
+    "\\begin{figure}[H]\n",
+    "\\centering\n",
+    "\\caption{", caption, "}\n",
+    "\\addcontentsline{lot}{table}{", caption, "}\n",
+    "\\includegraphics[width=\\linewidth,height=0.8\\textheight,keepaspectratio]{",
+    path, "}\n",
+    "\\par\\smallskip\n",
+    "\\begin{minipage}{\\linewidth}\\footnotesize ", footnote, "\\end{minipage}\n",
+    "\\end{figure}\n",
+    "```\n"))
+}
+```
+
+```{r supp-fig1}
+#| echo: false
+supp_figure(
+  file    = "Supp_Figure1.jpg",
+  caption = paste0(
+    "Supplementary Figure 1. Site-specific sensitivity, specificity, and bias in ",
+    "observed VE for each proposed endpoint for Shigella diarrhea of any severity ",
+    "(all diarrhea), criteria-based severe diarrhea, and score-based severe diarrhea."),
+  footnote = paste0(
+    "Mean and 95\\% SI across simulations. Bias is measured as the absolute ",
+    "difference between observed and true VE.")
+)
+```
+
+```{r supp-fig2}
+#| echo: false
+supp_figure(
+  file    = "Supp_Figure2.jpg",
+  caption = paste0(
+    "Supplementary Figure 2. Site-specific bias in observed VE relative to percent ",
+    "difference in sample size required to detect VE with 80\\% power with each ",
+    "endpoint."),
+  footnote = paste0(
+    "Percent difference in sample size is relative to the smallest sample size ",
+    "estimated across countries and endpoints (i.e., endpoint 2, all diarrhea). ",
+    "Percent difference is estimated as the difference divided by the average of ",
+    "each sample size and the smallest sample size. Shaded area is the area between ",
+    "points for all sites for each endpoint.")
 )
 ```
