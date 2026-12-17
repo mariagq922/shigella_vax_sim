@@ -1,5 +1,5 @@
 ---
-title: "Supplementary Tables and Figures"
+title: "Supplementary Methods, Tables, and Figures"
 format:
   pdf:
     documentclass: article
@@ -388,7 +388,10 @@ make_scenario_kable <- function(df, caption, footnote, fontsize = 9,
 }
 ```
 
+```{=latex}
+\renewcommand{\listtablename}{Table of Contents}
 \listoftables
+```
 
 \clearpage
 
